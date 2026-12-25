@@ -132,7 +132,35 @@ function createAuth(store, dataDir) {
     return cookies;
   }
 
+  function getAgentApiToken() {
+    if (process.env.AGENT_API_TOKEN && process.env.AGENT_API_TOKEN.trim().length >= 16) {
+      return process.env.AGENT_API_TOKEN.trim();
+    }
+    const tokenFile = path.join(dataDir, '.agent_token');
+    try {
+      if (fs.existsSync(tokenFile)) {
+        const val = fs.readFileSync(tokenFile, 'utf8').trim();
+        if (val.length >= 16) return val;
+      }
+    } catch {
+      // ignore read errors
+    }
+    return '';
+  }
+
+  function verifyBearerToken(req) {
+    const authHeader = String(req.headers.authorization || '').trim();
+    if (!/^bearer\s+/i.test(authHeader)) return false;
+    const provided = authHeader.replace(/^bearer\s+/i, '').trim();
+    const expected = getAgentApiToken();
+    if (!provided || !expected) return false;
+    const a = Buffer.from(provided);
+    const b = Buffer.from(expected);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
   function isAuthenticated(req) {
+    if (verifyBearerToken(req)) return true;
     const cookies = parseCookies(req);
     return verifySessionToken(cookies[SESSION_COOKIE]);
   }
