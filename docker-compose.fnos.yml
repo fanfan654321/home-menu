@@ -23,6 +23,11 @@ services:
       - AI_BASE_URL=https://open.bigmodel.cn/api/paas/v4
       - AI_MODEL=glm-4v-flash
       - AI_API_KEY=
+      # 可选：单菜封面 AI 保真精修（推荐魔搭 ModelScope 免费 Qwen/Qwen-Image-Edit）
+      - IMAGE_EDIT_PROVIDER=modelscope
+      - IMAGE_EDIT_BASE_URL=https://api-inference.modelscope.cn/v1
+      - IMAGE_EDIT_MODEL=Qwen/Qwen-Image-Edit
+      - IMAGE_EDIT_API_KEY=
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
 

@@ -344,6 +344,70 @@
             </form>
           </div>
 
+          <!-- Dish Cover AI Refinement Settings (ModelScope Qwen-Image-Edit / DashScope) -->
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">单菜封面 AI 保真精修（魔搭免费）</h2>
+                <p class="panel-sub">拍一桌多道菜时，先按定位裁出单菜，再调用图像编辑模型清除周边盘子筷子、自然补全盘沿，同时保持自家原菜模样。</p>
+              </div>
+              <span id="ie-key-status-badge" class="status-badge">未配置 Token</span>
+            </div>
+
+            <div class="preset-section">
+              <span class="field-label">快捷切换修图服务商（推荐使用魔搭 ModelScope 免费通道）</span>
+              <div id="ie-preset-buttons" class="preset-grid"></div>
+            </div>
+
+            <form id="ie-settings-form" class="form-grid">
+              <div class="form-field">
+                <label class="field-label" for="ie-provider">修图接口协议</label>
+                <select id="ie-provider" class="select">
+                  <option value="modelscope">魔搭 ModelScope（Qwen-Image-Edit 免费）</option>
+                  <option value="dashscope">阿里云百炼 DashScope（千问/万相修图）</option>
+                  <option value="openai-compatible">OpenAI 兼容修图接口</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label class="field-label" for="ie-model">修图模型名称</label>
+                <input id="ie-model" type="text" class="input" placeholder="Qwen/Qwen-Image-Edit" required />
+              </div>
+
+              <div class="form-field">
+                <label class="field-label" for="ie-base-url">接口地址（Base URL）</label>
+                <input id="ie-base-url" type="url" class="input" placeholder="https://api-inference.modelscope.cn/v1" required />
+              </div>
+
+              <div class="form-field">
+                <label class="field-label" for="ie-bg-style">精修餐桌底图风格</label>
+                <select id="ie-bg-style" class="select">
+                  <option value="warm-table">暖米色简约餐桌（与家味配色统一）</option>
+                  <option value="wood-table">浅原木餐桌</option>
+                  <option value="marble-table">浅白大理石餐桌</option>
+                </select>
+              </div>
+
+              <div class="form-field form-field-wide">
+                <label class="field-label" for="ie-api-key">魔搭 Access Token / API Key（留空则保持已保存的密钥不变）</label>
+                <input id="ie-api-key" type="password" class="input" autocomplete="off" placeholder="输入 ms-xxxx 魔搭令牌或阿里云百炼 Key" />
+                <p id="ie-key-hint" class="field-hint"></p>
+                <p class="field-hint">免费领取魔搭令牌：<a href="https://modelscope.cn/my/myaccesstoken" target="_blank" rel="noopener noreferrer" class="text-link">modelscope.cn/my/myaccesstoken</a>（绑定实名阿里云账号即可享每日免费额度，不扣费）</p>
+              </div>
+
+              <label class="checkbox-row form-field-wide">
+                <input id="ie-auto-refine" type="checkbox" checked />
+                <span>拍桌识别出新菜后，自动裁切并调用 AI 保真精修单菜封面（关闭后也可每道菜手动点击精修）</span>
+              </label>
+
+              <div class="form-actions form-field-wide">
+                <button type="button" id="btn-test-ie" class="btn btn-secondary">测试修图连通性</button>
+                <button type="submit" id="btn-save-ie" class="btn btn-primary">保存精修配置</button>
+              </div>
+              <div id="ie-test-result" class="test-result hidden form-field-wide"></div>
+            </form>
+          </div>
+
           <!-- Security & Password -->
           <div class="panel">
             <div class="panel-header">
@@ -408,6 +472,23 @@
 
       <form id="dish-form" class="modal-body">
         <input type="hidden" id="dish-edit-id" />
+        <input type="hidden" id="dish-cover-image" />
+
+        <div class="dish-cover-editor">
+          <div class="dish-cover-preview-wrap" id="dish-cover-preview-wrap">
+            <img id="dish-cover-preview" class="dish-cover-preview hidden" src="" alt="菜品封面" />
+            <span id="dish-cover-empty" class="dish-cover-empty">暂无封面图</span>
+          </div>
+          <div class="dish-cover-actions">
+            <label class="btn btn-secondary btn-sm">
+              上传单菜图
+              <input id="dish-cover-file" type="file" accept="image/*" class="sr-only" />
+            </label>
+            <button type="button" id="btn-dish-modal-refine" class="btn btn-secondary btn-sm hidden">✨ AI 保真精修</button>
+            <button type="button" id="btn-dish-modal-clear-cover" class="btn btn-ghost btn-sm hidden">移除封面</button>
+            <span class="field-hint">支持上传单菜照片或直接对当前封面执行 AI 净桌精修</span>
+          </div>
+        </div>
 
         <div class="dish-name-row">
           <div class="form-field grow">
@@ -473,6 +554,30 @@
           </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Interactive Dish Crop Modal -->
+  <div id="crop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="crop-modal-title">
+    <div class="modal-card crop-modal-card">
+      <div class="modal-header">
+        <h2 id="crop-modal-title" class="modal-title">框选单菜区域</h2>
+        <button type="button" id="crop-modal-close" class="icon-btn" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="panel-sub" style="margin:0">在餐桌照片上按住拖动框出这道菜的盘子，或拖动已有方框调整位置。</p>
+        <div id="crop-stage" class="crop-stage">
+          <img id="crop-stage-img" src="" alt="待裁剪餐桌照片" draggable="false" />
+          <div id="crop-box" class="crop-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="crop-reset-btn" class="btn btn-ghost btn-sm">使用整图</button>
+          <div class="modal-footer-right">
+            <button type="button" id="crop-modal-cancel" class="btn btn-ghost">取消</button>
+            <button type="button" id="crop-modal-confirm" class="btn btn-primary">确认裁剪</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 

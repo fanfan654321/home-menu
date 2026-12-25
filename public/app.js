@@ -36,6 +36,8 @@
     demoCount: 0,
     meals: [],
     aiConfig: null,
+    imageEditConfig: null,
+    cropSession: null,
 
     // Randomizer state
     activePreset: '1m1v1s',
@@ -164,7 +166,7 @@
   async function enterApp() {
     $('#auth-overlay').classList.add('hidden');
     $('#app-shell').classList.remove('hidden');
-    await Promise.all([loadDishes(), loadAiSettings(), loadMeals()]);
+    await Promise.all([loadDishes(), loadAiSettings(), loadImageEditSettings(), loadMeals()]);
     updatePasswordSettingsUI();
     if (state.dishes.length > 0 && state.drawnMenu.length === 0) {
       await rollMenu();
@@ -215,6 +217,7 @@
     }
     if (tab === 'settings') {
       loadAiSettings();
+      loadImageEditSettings();
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -324,6 +327,60 @@
       $('#ai-base-url').value = preset.baseUrl;
       $('#ai-model').value = preset.model;
       toast(`已填入「${preset.label}」参数，填上 Key 后记得保存`, 'info');
+    });
+  }
+
+  async function loadImageEditSettings() {
+    const cfg = await api('/api/settings/image-edit');
+    state.imageEditConfig = cfg;
+
+    $('#ie-provider').value = cfg.provider || 'modelscope';
+    $('#ie-base-url').value = cfg.baseUrl || 'https://api-inference.modelscope.cn/v1';
+    $('#ie-model').value = cfg.model || 'Qwen/Qwen-Image-Edit';
+    $('#ie-bg-style').value = cfg.bgStyle || 'warm-table';
+    $('#ie-auto-refine').checked = Boolean(cfg.autoRefine);
+    $('#ie-api-key').value = '';
+
+    const badge = $('#ie-key-status-badge');
+    const hint = $('#ie-key-hint');
+    if (cfg.hasApiKey) {
+      badge.textContent = `已配置 Token (${cfg.maskedApiKey})`;
+      badge.className = 'status-badge ok';
+      hint.textContent =
+        cfg.source === 'env'
+          ? `当前读取自环境变量：${cfg.maskedApiKey}（在此填写新密钥可覆盖保存）`
+          : `后端已安全保管：${cfg.maskedApiKey}（留空保存将保留现有密钥）`;
+    } else {
+      badge.textContent = '未配置 Token';
+      badge.className = 'status-badge warn';
+      hint.textContent = '尚未填写魔搭 Token（ms-xxxx），填写保存后即可开启单菜封面保真精修。';
+    }
+
+    renderImageEditPresets(cfg.presets || []);
+  }
+
+  function renderImageEditPresets(presets) {
+    const container = $('#ie-preset-buttons');
+    if (!container || container.childElementCount > 0) return;
+    container.innerHTML = presets
+      .map(
+        (p) => `
+        <button type="button" class="preset-card-btn" data-ie-preset-id="${escapeHtml(p.id)}">
+          <strong>${escapeHtml(p.label)}</strong>
+          <span>${escapeHtml(p.note)}</span>
+        </button>`
+      )
+      .join('');
+
+    container.addEventListener('click', (e) => {
+      const btn = e.target.closest('.preset-card-btn');
+      if (!btn) return;
+      const preset = presets.find((p) => p.id === btn.dataset.iePresetId);
+      if (!preset) return;
+      $('#ie-provider').value = preset.provider;
+      $('#ie-base-url').value = preset.baseUrl;
+      $('#ie-model').value = preset.model;
+      toast(`已填入「${preset.label}」参数，填上 Token 后记得保存`, 'info');
     });
   }
 
@@ -681,6 +738,58 @@
     });
   }
 
+  function cropDataUrlByBbox(sourceDataUrl, bbox, outMaxDim = 768) {
+    if (!sourceDataUrl || !Array.isArray(bbox) || bbox.length !== 4) {
+      return Promise.resolve('');
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onerror = () => resolve('');
+      img.onload = () => {
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        if (!iw || !ih) return resolve('');
+
+        let [x1, y1, x2, y2] = bbox.map(Number);
+        const bw = Math.max(1, x2 - x1);
+        const bh = Math.max(1, y2 - y1);
+        // Add subtle 8% margin around detected plate so rim is not tightly clipped
+        const padX = Math.round(bw * 0.08);
+        const padY = Math.round(bh * 0.08);
+        const sx = Math.max(0, Math.floor(((x1 - padX) / 1000) * iw));
+        const sy = Math.max(0, Math.floor(((y1 - padY) / 1000) * ih));
+        const ex = Math.min(iw, Math.ceil(((x2 + padX) / 1000) * iw));
+        const ey = Math.min(ih, Math.ceil(((y2 + padY) / 1000) * ih));
+        const sw = Math.max(16, ex - sx);
+        const sh = Math.max(16, ey - sy);
+
+        let dw = sw;
+        let dh = sh;
+        if (dw > outMaxDim || dh > outMaxDim) {
+          if (dw >= dh) {
+            dh = Math.round((dh * outMaxDim) / dw);
+            dw = outMaxDim;
+          } else {
+            dw = Math.round((dw * outMaxDim) / dh);
+            dh = outMaxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = dw;
+        canvas.height = dh;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
+        try {
+          resolve(canvas.toDataURL('image/jpeg', 0.88));
+        } catch {
+          resolve('');
+        }
+      };
+      img.src = sourceDataUrl;
+    });
+  }
+
   function guessMealDate(file) {
     if (file.lastModified) {
       const d = new Date(file.lastModified);
@@ -728,21 +837,40 @@
 
         try {
           const dataUrl = await compressImageToDataUrl(nextJob.file);
+          nextJob.dataUrl = dataUrl;
           const res = await api('/api/meals/recognize', {
             method: 'POST',
             body: { imageDataUrl: dataUrl },
           });
           nextJob.imagePath = res.imagePath || '';
-          nextJob.dishes = (res.dishes || []).map((d) => ({
-            ...d,
-            action: d.duplicateMatch ? 'merge' : 'create',
-            mergeTargetId: d.duplicateMatch ? d.duplicateMatch.dishId : null,
-          }));
+          const rawDishes = res.dishes || [];
+          const prepared = [];
+          for (const d of rawDishes) {
+            const cropDataUrl = d.bbox ? await cropDataUrlByBbox(dataUrl, d.bbox) : '';
+            prepared.push({
+              ...d,
+              bbox: d.bbox || null,
+              cropDataUrl,
+              refinedCoverPath: '',
+              coverMode: 'crop',
+              refining: false,
+              refineError: '',
+              action: d.duplicateMatch ? 'merge' : 'create',
+              mergeTargetId: d.duplicateMatch ? d.duplicateMatch.dishId : null,
+            });
+          }
+          nextJob.dishes = prepared;
           if (nextJob.dishes.length === 0) {
             nextJob.dishes.push(makeBlankRecognizedDish());
             nextJob.errorMsg = '未自动识别出明确菜品，你可以直接手动填写';
           }
           nextJob.status = 'ready';
+          renderUploadQueue();
+
+          // If ModelScope / Image-Edit is configured with autoRefine, refine sequentially in background
+          if (state.imageEditConfig?.hasApiKey && state.imageEditConfig?.autoRefine) {
+            autoRefineJobDishes(nextJob);
+          }
         } catch (err) {
           nextJob.status = 'error';
           nextJob.errorMsg = err.message || '识别失败';
@@ -759,6 +887,63 @@
     }
   }
 
+  async function autoRefineJobDishes(job) {
+    for (let i = 0; i < job.dishes.length; i++) {
+      if (job.status === 'saved' || !state.uploadJobs.includes(job)) return;
+      const dish = job.dishes[i];
+      if (!dish || !dish.cropDataUrl || dish.refinedCoverPath || dish.refining) continue;
+      // Skip auto-refining if merging into an existing dish that already has a cover
+      if (dish.duplicateMatch && dish.action === 'merge' && dish.duplicateMatch.coverImage) continue;
+      await refineSingleRecognizedDish(job, i, { silent: true });
+    }
+  }
+
+  async function refineSingleRecognizedDish(job, dIdx, { silent = false } = {}) {
+    const dish = job?.dishes?.[dIdx];
+    if (!dish || dish.refining) return;
+
+    if (!state.imageEditConfig?.hasApiKey) {
+      if (!silent) {
+        toast('请先在「设置与安全」填写魔搭 Token 后再使用 AI 精修封面', 'error');
+      }
+      return;
+    }
+
+    const sourceDataUrl = dish.cropDataUrl || (job.dishes.length === 1 ? job.dataUrl : '');
+    if (!sourceDataUrl) {
+      if (!silent) {
+        toast('请先点「✂️ 框选裁剪」框出这道菜，再进行 AI 精修', 'info');
+      }
+      return;
+    }
+
+    dish.refining = true;
+    dish.refineError = '';
+    renderUploadQueue();
+    try {
+      const res = await api('/api/ai/refine-dish-cover', {
+        method: 'POST',
+        body: {
+          imageDataUrl: sourceDataUrl,
+          dishName: dish.name || '',
+        },
+      });
+      dish.refinedCoverPath = res.filename;
+      dish.coverMode = 'refined';
+      if (!silent) {
+        toast(`「${dish.name || '菜品'}」保真封面精修完成`, 'success');
+      }
+    } catch (err) {
+      dish.refineError = err.message || 'AI 精修失败';
+      if (!silent) {
+        toast(dish.refineError, 'error');
+      }
+    } finally {
+      dish.refining = false;
+      renderUploadQueue();
+    }
+  }
+
   function makeBlankRecognizedDish() {
     return {
       name: '',
@@ -769,6 +954,12 @@
       effort: '常规',
       tags: [],
       notes: '',
+      bbox: null,
+      cropDataUrl: '',
+      refinedCoverPath: '',
+      coverMode: 'crop',
+      refining: false,
+      refineError: '',
       duplicateMatch: null,
       action: 'create',
       mergeTargetId: null,
@@ -818,6 +1009,23 @@
             .map((dish, dIdx) => {
               const dup = dish.duplicateMatch;
               const isMerge = dup && dish.action === 'merge';
+              const activeCoverSrc =
+                dish.coverMode === 'refined' && dish.refinedCoverPath
+                  ? `/uploads/${encodeURIComponent(dish.refinedCoverPath)}`
+                  : dish.cropDataUrl || '';
+              const coverTagText = dish.refining
+                ? '✨ AI 保真精修中…'
+                : dish.coverMode === 'refined' && dish.refinedCoverPath
+                  ? '✨ AI 保真封面'
+                  : dish.cropDataUrl
+                    ? '单菜裁切图'
+                    : '未框选单菜';
+              const coverTagCls = dish.refining
+                ? 'working'
+                : dish.coverMode === 'refined' && dish.refinedCoverPath
+                  ? 'refined'
+                  : '';
+              const hasRefineKey = Boolean(state.imageEditConfig?.hasApiKey);
               return `
                 <div class="rec-dish-row ${isMerge ? 'is-dup' : ''}" data-job-id="${job.id}" data-didx="${dIdx}">
                   <div class="rec-dish-head">
@@ -837,6 +1045,42 @@
                           : ''
                       }
                       <button type="button" class="btn btn-danger-ghost btn-sm" data-job-action="remove-dish" data-job-id="${job.id}" data-didx="${dIdx}">移除</button>
+                    </div>
+                  </div>
+                  <div class="rec-cover-strip">
+                    <div class="rec-cover-thumb-wrap">
+                      ${
+                        activeCoverSrc
+                          ? `<img class="rec-cover-thumb" src="${activeCoverSrc}" alt="${escapeHtml(dish.name || '单菜封面')}" data-lightbox="${activeCoverSrc}" />`
+                          : '<span class="rec-cover-placeholder">待框选单菜</span>'
+                      }
+                      ${dish.refining ? '<div class="rec-cover-spinner">AI 精修中…</div>' : ''}
+                    </div>
+                    <div class="rec-cover-meta">
+                      <div class="rec-cover-status-row">
+                        <span class="cover-tag ${coverTagCls}">${coverTagText}</span>
+                        ${
+                          !hasRefineKey
+                            ? '<span class="card-stat-line">去「设置」填魔搭 Token 可一键去杂物</span>'
+                            : ''
+                        }
+                      </div>
+                      <div class="rec-cover-btns">
+                        <button type="button" class="btn btn-ghost btn-sm" data-job-action="crop-dish" data-job-id="${job.id}" data-didx="${dIdx}" ${dish.refining ? 'disabled' : ''}>
+                          ✂️ ${dish.cropDataUrl ? '微调裁剪' : '框选裁剪'}
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-job-action="refine-dish" data-job-id="${job.id}" data-didx="${dIdx}" ${dish.refining ? 'disabled' : ''}>
+                          ✨ ${dish.refinedCoverPath ? '重新精修' : 'AI 精修封面'}
+                        </button>
+                        ${
+                          dish.refinedCoverPath && dish.cropDataUrl
+                            ? `<button type="button" class="btn btn-ghost btn-sm" data-job-action="toggle-cover-mode" data-job-id="${job.id}" data-didx="${dIdx}" ${dish.refining ? 'disabled' : ''}>
+                                ${dish.coverMode === 'refined' ? '切回原裁切' : '用精修版'}
+                              </button>`
+                            : ''
+                        }
+                      </div>
+                      ${dish.refineError ? `<p class="form-error">${escapeHtml(dish.refineError)}</p>` : ''}
                     </div>
                   </div>
                   <div class="rec-grid">
@@ -895,8 +1139,38 @@
   }
 
   async function commitUploadJob(job) {
-    const validItems = job.dishes
-      .map((d) => ({
+    if (job.dishes.some((d) => d.refining)) {
+      toast('还有菜品封面正在 AI 精修中，请稍等几秒完成后再入库', 'info');
+      return false;
+    }
+
+    const rawValid = job.dishes.filter((d) => String(d.name || '').trim());
+    if (!rawValid.length) {
+      toast('请至少保留一道填好菜名的菜品', 'error');
+      return false;
+    }
+
+    const validItems = [];
+    for (const d of rawValid) {
+      let coverImage = '';
+      let replaceCover = false;
+
+      if (d.coverMode === 'refined' && d.refinedCoverPath) {
+        coverImage = d.refinedCoverPath;
+        replaceCover = true;
+      } else if (d.cropDataUrl) {
+        if (!d.uploadedCropPath) {
+          const up = await api('/api/uploads/data-url', {
+            method: 'POST',
+            body: { imageDataUrl: d.cropDataUrl, prefix: 'crop' },
+          });
+          d.uploadedCropPath = up.filename;
+        }
+        coverImage = d.uploadedCropPath;
+        replaceCover = !d.duplicateMatch?.coverImage;
+      }
+
+      validItems.push({
         name: String(d.name || '').trim(),
         aliases: d.aliases || [],
         category: d.category,
@@ -905,14 +1179,11 @@
         effort: d.effort,
         tags: d.tags || [],
         notes: d.notes || '',
+        coverImage,
+        replaceCover,
         action: d.duplicateMatch && d.action === 'merge' ? 'merge' : 'create',
         mergeTargetId: d.duplicateMatch && d.action === 'merge' ? d.duplicateMatch.dishId : null,
-      }))
-      .filter((d) => d.name);
-
-    if (!validItems.length) {
-      toast('请至少保留一道填好菜名的菜品', 'error');
-      return false;
+      });
     }
 
     const res = await api('/api/meals/commit', {
@@ -1031,6 +1302,16 @@
         dish.action = dish.action === 'merge' ? 'create' : 'merge';
         renderUploadQueue();
       }
+    } else if (action === 'crop-dish') {
+      openCropModal(job, Number(btn.dataset.didx));
+    } else if (action === 'refine-dish') {
+      refineSingleRecognizedDish(job, Number(btn.dataset.didx));
+    } else if (action === 'toggle-cover-mode') {
+      const dish = job.dishes[Number(btn.dataset.didx)];
+      if (dish && dish.refinedCoverPath) {
+        dish.coverMode = dish.coverMode === 'refined' ? 'crop' : 'refined';
+        renderUploadQueue();
+      }
     } else if (action === 'retry') {
       job.status = 'queued';
       job.dishes = [];
@@ -1127,8 +1408,12 @@
         const seas = d.seasonings.length
           ? `<div class="card-stat-line">调料：${escapeHtml(d.seasonings.join('、'))}</div>`
           : '';
+        const coverHtml = d.coverImage
+          ? `<img class="cookbook-thumb" src="/uploads/${encodeURIComponent(d.coverImage)}" alt="${escapeHtml(d.name)}" data-lightbox="/uploads/${encodeURIComponent(d.coverImage)}" />`
+          : '';
         return `
           <article class="cookbook-card">
+            ${coverHtml}
             <div class="cookbook-card-head">
               <div>
                 <h3 class="cookbook-card-title">${escapeHtml(d.name)}</h3>
@@ -1152,6 +1437,11 @@
   }
 
   $('#dish-grid').addEventListener('click', (e) => {
+    const img = e.target.closest('[data-lightbox]');
+    if (img) {
+      openLightbox(img.dataset.lightbox);
+      return;
+    }
     const btn = e.target.closest('[data-edit-dish]');
     if (!btn) return;
     const dish = state.dishes.find((d) => d.id === Number(btn.dataset.editDish));
@@ -1208,7 +1498,32 @@
     await loadMeals();
   });
 
-  // ===== Dish Modal (Create / Edit / AI Analyze) =====
+  // ===== Dish Modal (Create / Edit / AI Analyze / Cover Edit) =====
+  function syncDishModalCoverUI(coverFilename) {
+    const clean = String(coverFilename || '').trim();
+    $('#dish-cover-image').value = clean;
+    const preview = $('#dish-cover-preview');
+    const empty = $('#dish-cover-empty');
+    const refineBtn = $('#btn-dish-modal-refine');
+    const clearBtn = $('#btn-dish-modal-clear-cover');
+    if (clean) {
+      const url = `/uploads/${encodeURIComponent(clean)}`;
+      preview.src = url;
+      preview.dataset.lightbox = url;
+      preview.classList.remove('hidden');
+      empty.classList.add('hidden');
+      refineBtn.classList.remove('hidden');
+      clearBtn.classList.remove('hidden');
+    } else {
+      preview.src = '';
+      delete preview.dataset.lightbox;
+      preview.classList.add('hidden');
+      empty.classList.remove('hidden');
+      refineBtn.classList.add('hidden');
+      clearBtn.classList.add('hidden');
+    }
+  }
+
   function openDishModal(dish = null) {
     $('#dish-edit-id').value = dish ? dish.id : '';
     $('#dish-modal-title').textContent = dish ? `编辑菜品 · ${dish.name}` : '手动添加一道拿手菜';
@@ -1220,10 +1535,64 @@
     $('#dish-aliases').value = dish ? dish.aliases.join('、') : '';
     $('#dish-tags').value = dish ? dish.tags.join('、') : '';
     $('#dish-notes').value = dish ? dish.notes : '';
+    syncDishModalCoverUI(dish ? dish.coverImage : '');
     $('#btn-delete-dish').classList.toggle('hidden', !dish);
     $('#dish-modal').classList.remove('hidden');
     setTimeout(() => $('#dish-name').focus(), 40);
   }
+
+  $('#dish-cover-preview').addEventListener('click', (e) => {
+    if (e.target.dataset.lightbox) openLightbox(e.target.dataset.lightbox);
+  });
+
+  $('#dish-cover-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 960, 0.88);
+      const res = await api('/api/uploads/data-url', {
+        method: 'POST',
+        body: { imageDataUrl: dataUrl, prefix: 'dish' },
+      });
+      syncDishModalCoverUI(res.filename);
+      toast('已上传菜品封面图，点保存生效', 'success');
+    } catch (err) {
+      toast(err.message || '上传失败', 'error');
+    }
+  });
+
+  $('#btn-dish-modal-refine').addEventListener('click', async () => {
+    const sourceImagePath = $('#dish-cover-image').value.trim();
+    if (!sourceImagePath) return;
+    if (!state.imageEditConfig?.hasApiKey) {
+      toast('请先在「设置与安全」配置魔搭 Token 后再使用 AI 精修封面', 'error');
+      return;
+    }
+    const btn = $('#btn-dish-modal-refine');
+    btn.disabled = true;
+    btn.textContent = '✨ AI 精修中…';
+    try {
+      const res = await api('/api/ai/refine-dish-cover', {
+        method: 'POST',
+        body: {
+          sourceImagePath,
+          dishName: $('#dish-name').value.trim(),
+        },
+      });
+      syncDishModalCoverUI(res.filename);
+      toast('单菜封面 AI 保真精修完成，记得点「保存菜品」', 'success');
+    } catch (err) {
+      toast(err.message || 'AI 精修失败', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '✨ AI 保真精修';
+    }
+  });
+
+  $('#btn-dish-modal-clear-cover').addEventListener('click', () => {
+    syncDishModalCoverUI('');
+  });
 
   function closeDishModal() {
     $('#dish-modal').classList.add('hidden');
@@ -1284,6 +1653,7 @@
       aliases: splitTags($('#dish-aliases').value),
       tags: splitTags($('#dish-tags').value),
       notes: $('#dish-notes').value.trim(),
+      coverImage: $('#dish-cover-image').value.trim(),
     };
 
     try {
@@ -1378,6 +1748,59 @@
     }
   });
 
+  $('#ie-settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#btn-save-ie');
+    btn.disabled = true;
+    try {
+      await api('/api/settings/image-edit', {
+        method: 'PUT',
+        body: {
+          provider: $('#ie-provider').value,
+          baseUrl: $('#ie-base-url').value.trim(),
+          model: $('#ie-model').value.trim(),
+          bgStyle: $('#ie-bg-style').value,
+          autoRefine: $('#ie-auto-refine').checked,
+          apiKey: $('#ie-api-key').value.trim(),
+        },
+      });
+      toast('单菜封面精修配置已安全保存到后端', 'success');
+      await loadImageEditSettings();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#btn-test-ie').addEventListener('click', async () => {
+    const btn = $('#btn-test-ie');
+    const resultEl = $('#ie-test-result');
+    btn.disabled = true;
+    btn.textContent = '正在测试修图连接…';
+    resultEl.classList.add('hidden');
+    try {
+      const res = await api('/api/settings/image-edit/test', {
+        method: 'POST',
+        body: {
+          provider: $('#ie-provider').value,
+          baseUrl: $('#ie-base-url').value.trim(),
+          model: $('#ie-model').value.trim(),
+          apiKey: $('#ie-api-key').value.trim(),
+        },
+      });
+      resultEl.className = 'test-result ok form-field-wide';
+      resultEl.textContent = `连接成功（${res.latencyMs}ms）：${res.detail || '鉴权通过'}`;
+    } catch (err) {
+      resultEl.className = 'test-result error form-field-wide';
+      resultEl.textContent = `连接失败：${err.message}`;
+    } finally {
+      resultEl.classList.remove('hidden');
+      btn.disabled = false;
+      btn.textContent = '测试修图连通性';
+    }
+  });
+
   function updatePasswordSettingsUI() {
     const form = $('#password-change-form');
     if (state.auth.passwordManagedByEnv) {
@@ -1429,6 +1852,153 @@
     }
   });
 
+  // ===== Interactive Crop Modal =====
+  function getCropImgMetrics() {
+    const stage = $('#crop-stage');
+    const img = $('#crop-stage-img');
+    const sRect = stage.getBoundingClientRect();
+    const iRect = img.getBoundingClientRect();
+    return {
+      offsetX: iRect.left - sRect.left,
+      offsetY: iRect.top - sRect.top,
+      width: iRect.width,
+      height: iRect.height,
+      left: iRect.left,
+      top: iRect.top,
+    };
+  }
+
+  function renderCropBoxUI() {
+    const boxEl = $('#crop-box');
+    const sess = state.cropSession;
+    if (!sess || !sess.bbox) {
+      boxEl.classList.add('hidden');
+      return;
+    }
+    const m = getCropImgMetrics();
+    if (!m.width || !m.height) return;
+    const [x1, y1, x2, y2] = sess.bbox;
+    boxEl.style.left = `${m.offsetX + (x1 / 1000) * m.width}px`;
+    boxEl.style.top = `${m.offsetY + (y1 / 1000) * m.height}px`;
+    boxEl.style.width = `${((x2 - x1) / 1000) * m.width}px`;
+    boxEl.style.height = `${((y2 - y1) / 1000) * m.height}px`;
+    boxEl.classList.remove('hidden');
+  }
+
+  function openCropModal(job, dIdx) {
+    const dish = job?.dishes?.[dIdx];
+    const src = job?.dataUrl || (job?.imagePath ? `/uploads/${encodeURIComponent(job.imagePath)}` : job?.previewUrl);
+    if (!dish || !src) return;
+    state.cropSession = {
+      jobId: job.id,
+      dIdx,
+      src,
+      bbox: dish.bbox ? [...dish.bbox] : [180, 180, 820, 820],
+      dragMode: null,
+      startNorm: null,
+      origBbox: null,
+    };
+    $('#crop-modal-title').textContent = `框选单菜 · ${dish.name || '当前菜品'}`;
+    const img = $('#crop-stage-img');
+    img.onload = () => renderCropBoxUI();
+    img.src = src;
+    $('#crop-modal').classList.remove('hidden');
+    if (img.complete) setTimeout(renderCropBoxUI, 30);
+  }
+
+  function closeCropModal() {
+    $('#crop-modal').classList.add('hidden');
+    state.cropSession = null;
+  }
+
+  function clientToNorm(clientX, clientY) {
+    const m = getCropImgMetrics();
+    const nx = Math.max(0, Math.min(1000, Math.round(((clientX - m.left) / Math.max(1, m.width)) * 1000)));
+    const ny = Math.max(0, Math.min(1000, Math.round(((clientY - m.top) / Math.max(1, m.height)) * 1000)));
+    return [nx, ny];
+  }
+
+  const cropStage = $('#crop-stage');
+  cropStage.addEventListener('pointerdown', (e) => {
+    const sess = state.cropSession;
+    if (!sess) return;
+    e.preventDefault();
+    cropStage.setPointerCapture(e.pointerId);
+    const [nx, ny] = clientToNorm(e.clientX, e.clientY);
+    const b = sess.bbox;
+    if (b && nx >= b[0] && nx <= b[2] && ny >= b[1] && ny <= b[3]) {
+      sess.dragMode = 'move';
+      sess.startNorm = [nx, ny];
+      sess.origBbox = [...b];
+    } else {
+      sess.dragMode = 'draw';
+      sess.startNorm = [nx, ny];
+      sess.bbox = [nx, ny, nx, ny];
+      renderCropBoxUI();
+    }
+  });
+
+  cropStage.addEventListener('pointermove', (e) => {
+    const sess = state.cropSession;
+    if (!sess || !sess.dragMode) return;
+    const [nx, ny] = clientToNorm(e.clientX, e.clientY);
+    if (sess.dragMode === 'move' && sess.origBbox) {
+      const [ox1, oy1, ox2, oy2] = sess.origBbox;
+      const bw = ox2 - ox1;
+      const bh = oy2 - oy1;
+      let dx = nx - sess.startNorm[0];
+      let dy = ny - sess.startNorm[1];
+      let x1 = Math.max(0, Math.min(1000 - bw, ox1 + dx));
+      let y1 = Math.max(0, Math.min(1000 - bh, oy1 + dy));
+      sess.bbox = [x1, y1, x1 + bw, y1 + bh];
+      renderCropBoxUI();
+    } else if (sess.dragMode === 'draw') {
+      const [sx, sy] = sess.startNorm;
+      sess.bbox = [Math.min(sx, nx), Math.min(sy, ny), Math.max(sx, nx), Math.max(sy, ny)];
+      renderCropBoxUI();
+    }
+  });
+
+  cropStage.addEventListener('pointerup', () => {
+    if (state.cropSession) state.cropSession.dragMode = null;
+  });
+
+  window.addEventListener('resize', () => {
+    if (state.cropSession) renderCropBoxUI();
+  });
+
+  $('#crop-reset-btn').addEventListener('click', () => {
+    if (!state.cropSession) return;
+    state.cropSession.bbox = [0, 0, 1000, 1000];
+    renderCropBoxUI();
+  });
+
+  $('#crop-modal-close').addEventListener('click', closeCropModal);
+  $('#crop-modal-cancel').addEventListener('click', closeCropModal);
+  $('#crop-modal').addEventListener('click', (e) => {
+    if (e.target === $('#crop-modal')) closeCropModal();
+  });
+
+  $('#crop-modal-confirm').addEventListener('click', async () => {
+    const sess = state.cropSession;
+    if (!sess || !sess.bbox) return;
+    const [x1, y1, x2, y2] = sess.bbox;
+    if (x2 - x1 < 40 || y2 - y1 < 40) {
+      toast('框选区域太小啦，请把整个盘子框进去', 'error');
+      return;
+    }
+    const job = state.uploadJobs.find((j) => j.id === sess.jobId);
+    const dish = job?.dishes?.[sess.dIdx];
+    if (!job || !dish) return closeCropModal();
+    dish.bbox = [x1, y1, x2, y2];
+    dish.cropDataUrl = await cropDataUrlByBbox(sess.src, dish.bbox);
+    dish.uploadedCropPath = '';
+    dish.coverMode = 'crop';
+    closeCropModal();
+    renderUploadQueue();
+    toast('已更新单菜裁剪区域，可点「✨ AI 精修封面」生成净桌封面', 'success');
+  });
+
   // ===== Lightbox =====
   function openLightbox(src) {
     $('#lightbox-img').src = src;
@@ -1446,6 +2016,7 @@
     if (e.key === 'Escape') {
       closeLightbox();
       closeDishModal();
+      closeCropModal();
     }
   });
 

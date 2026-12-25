@@ -442,12 +442,18 @@ function createDatabase(dataDir) {
             ? effectiveDate
             : targetDish.lastCookedAt;
 
+        const itemCover = String(item.coverImage || '').trim();
+        const nextCover =
+          itemCover && (item.replaceCover || !targetDish.coverImage)
+            ? itemCover
+            : targetDish.coverImage || itemCover || imagePath || '';
+
         const updated = updateDish(targetDish.id, {
           aliases: nextAliases,
           mainIngredients: nextMain,
           seasonings: nextSeasonings,
           tags: nextTags,
-          coverImage: targetDish.coverImage || imagePath || '',
+          coverImage: nextCover,
           timesCooked: targetDish.timesCooked + 1,
           lastCookedAt: nextLastDate,
         });
@@ -456,6 +462,7 @@ function createDatabase(dataDir) {
       } else {
         // Create brand new dish (handle rare concurrent duplicate gracefully)
         let dish;
+        const itemCover = String(item.coverImage || '').trim();
         try {
           dish = createDish({
             name: item.name,
@@ -466,7 +473,7 @@ function createDatabase(dataDir) {
             effort: item.effort,
             tags: item.tags,
             notes: item.notes,
-            coverImage: imagePath || '',
+            coverImage: itemCover || imagePath || '',
             timesCooked: 1,
             lastCookedAt: effectiveDate,
           });
@@ -476,7 +483,10 @@ function createDatabase(dataDir) {
             dish = updateDish(err.existingDish.id, {
               timesCooked: err.existingDish.timesCooked + 1,
               lastCookedAt: effectiveDate,
-              coverImage: err.existingDish.coverImage || imagePath || '',
+              coverImage:
+                itemCover && (item.replaceCover || !err.existingDish.coverImage)
+                  ? itemCover
+                  : err.existingDish.coverImage || itemCover || imagePath || '',
             });
             mergedDishes.push(dish);
           } else {

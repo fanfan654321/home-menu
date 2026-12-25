@@ -10,11 +10,16 @@ const { createDatabase, CATEGORIES, EFFORTS } = require('./src/db');
 const { createAuth } = require('./src/auth');
 const {
   PROVIDER_PRESETS,
+  IMAGE_EDIT_PRESETS,
+  IMAGE_EDIT_BG_STYLES,
   getEffectiveAiConfig,
+  getEffectiveImageEditConfig,
   parseDataUrl,
   recognizeMealPhoto,
   analyzeDishIngredients,
   testAiConnection,
+  refineDishCover,
+  testImageEditConnection,
 } = require('./src/ai');
 
 // Load .env file if present (without overriding real environment variables)
@@ -123,17 +128,40 @@ function serveStaticFile(res, filePath, cacheControl = 'no-cache') {
   fs.createReadStream(filePath).pipe(res);
 }
 
-function saveUploadedDataUrl(dataUrl) {
-  const { mimeType, base64 } = parseDataUrl(dataUrl);
-  const buf = Buffer.from(base64, 'base64');
+function saveImageBuffer(buf, mimeType, prefix = '') {
+  if (!Buffer.isBuffer(buf) || !buf.length) {
+    throw new Error('图片内容为空');
+  }
   if (buf.length > 10 * 1024 * 1024) {
     throw new Error('单张图片压缩后不能超过 10MB');
   }
   const ext = mimeType === 'image/png' ? '.png' : mimeType === 'image/webp' ? '.webp' : '.jpg';
-  const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+  const tag = prefix ? `${prefix}-` : '';
+  const filename = `${tag}${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
   const fullPath = path.join(UPLOADS_DIR, filename);
   fs.writeFileSync(fullPath, buf);
   return filename;
+}
+
+function saveUploadedDataUrl(dataUrl, prefix = '') {
+  const { mimeType, base64 } = parseDataUrl(dataUrl);
+  const buf = Buffer.from(base64, 'base64');
+  return saveImageBuffer(buf, mimeType, prefix);
+}
+
+function readUploadAsDataUrl(filename) {
+  const safeName = path.basename(String(filename || ''));
+  if (!safeName || safeName.includes('..')) {
+    throw new Error('图片文件名无效');
+  }
+  const target = path.join(UPLOADS_DIR, safeName);
+  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+    throw new Error('原始图片文件不存在');
+  }
+  const ext = path.extname(safeName).toLowerCase();
+  const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+  const buf = fs.readFileSync(target);
+  return `data:${mime};base64,${buf.toString('base64')}`;
 }
 
 function pickRandomDish(pool) {
@@ -432,6 +460,46 @@ async function handleApi(req, res, pathname, urlObj) {
     return sendJson(res, 200, { ok: true });
   }
 
+  // Upload a cropped dish cover or standalone dish image
+  if (req.method === 'POST' && pathname === '/api/uploads/data-url') {
+    const body = await readJsonBody(req, 12 * 1024 * 1024);
+    if (!body.imageDataUrl) {
+      return sendJson(res, 400, { error: '缺少图片数据' });
+    }
+    const prefix = body.prefix === 'crop' ? 'crop' : 'dish';
+    const filename = saveUploadedDataUrl(body.imageDataUrl, prefix);
+    return sendJson(res, 200, {
+      filename,
+      url: `/uploads/${encodeURIComponent(filename)}`,
+    });
+  }
+
+  // AI fidelity single-dish cover editing (ModelScope Qwen-Image-Edit / DashScope)
+  if (req.method === 'POST' && pathname === '/api/ai/refine-dish-cover') {
+    const rate = auth.checkAiRateLimit(req);
+    if (!rate.allowed) return sendJson(res, 429, { error: rate.message });
+
+    const body = await readJsonBody(req, 12 * 1024 * 1024);
+    let imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+    if (!imageDataUrl && body.sourceImagePath) {
+      imageDataUrl = readUploadAsDataUrl(body.sourceImagePath);
+    }
+    if (!imageDataUrl) {
+      return sendJson(res, 400, { error: '请先提供单菜裁剪图或菜品照片' });
+    }
+    const result = await refineDishCover(store, {
+      imageDataUrl,
+      dishName: String(body.dishName || '').trim(),
+      bgStyle: typeof body.bgStyle === 'string' ? body.bgStyle.trim() : undefined,
+    });
+    const filename = saveImageBuffer(result.buffer, result.mimeType, 'cover');
+    return sendJson(res, 200, {
+      ok: true,
+      filename,
+      url: `/uploads/${encodeURIComponent(filename)}`,
+    });
+  }
+
   // Single dish AI ingredient analysis
   if (req.method === 'POST' && pathname === '/api/ai/analyze-dish') {
     const rate = auth.checkAiRateLimit(req);
@@ -442,6 +510,66 @@ async function handleApi(req, res, pathname, urlObj) {
     if (!dishName) return sendJson(res, 400, { error: '请先填写菜名' });
     const analysis = await analyzeDishIngredients(store, dishName);
     return sendJson(res, 200, { analysis });
+  }
+
+  // Image Edit (Dish Cover Refinement) settings
+  if (req.method === 'GET' && pathname === '/api/settings/image-edit') {
+    const cfg = getEffectiveImageEditConfig(store);
+    return sendJson(res, 200, {
+      provider: cfg.provider,
+      baseUrl: cfg.baseUrl,
+      model: cfg.model,
+      autoRefine: cfg.autoRefine,
+      bgStyle: cfg.bgStyle,
+      hasApiKey: cfg.hasApiKey,
+      maskedApiKey: cfg.maskedApiKey,
+      source: cfg.source,
+      presets: IMAGE_EDIT_PRESETS,
+      bgStyles: IMAGE_EDIT_BG_STYLES,
+    });
+  }
+
+  if (req.method === 'PUT' && pathname === '/api/settings/image-edit') {
+    const body = await readJsonBody(req, 64 * 1024);
+    if (body.provider) store.setSetting('image_edit_provider', String(body.provider).trim());
+    if (body.baseUrl !== undefined) {
+      store.setSetting('image_edit_base_url', String(body.baseUrl).trim().replace(/\/+$/, ''));
+    }
+    if (body.model !== undefined) store.setSetting('image_edit_model', String(body.model).trim());
+    if (body.autoRefine !== undefined) store.setSetting('image_edit_auto', body.autoRefine ? '1' : '0');
+    if (body.bgStyle && IMAGE_EDIT_BG_STYLES[body.bgStyle]) {
+      store.setSetting('image_edit_bg_style', body.bgStyle);
+    }
+    if (body.clearApiKey) {
+      store.deleteSetting('image_edit_api_key');
+    } else if (typeof body.apiKey === 'string' && body.apiKey.trim()) {
+      store.setSetting('image_edit_api_key', body.apiKey.trim());
+    }
+    const cfg = getEffectiveImageEditConfig(store);
+    return sendJson(res, 200, {
+      ok: true,
+      provider: cfg.provider,
+      baseUrl: cfg.baseUrl,
+      model: cfg.model,
+      autoRefine: cfg.autoRefine,
+      bgStyle: cfg.bgStyle,
+      hasApiKey: cfg.hasApiKey,
+      maskedApiKey: cfg.maskedApiKey,
+      source: cfg.source,
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/settings/image-edit/test') {
+    const body = await readJsonBody(req, 64 * 1024);
+    const saved = getEffectiveImageEditConfig(store);
+    const testConfig = {
+      provider: body.provider || saved.provider,
+      baseUrl: String(body.baseUrl || saved.baseUrl || '').trim().replace(/\/+$/, ''),
+      model: String(body.model || saved.model || '').trim(),
+      apiKey: typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : saved.apiKey,
+    };
+    const result = await testImageEditConnection(testConfig);
+    return sendJson(res, 200, result);
   }
 
   // AI settings (NEVER returns raw API key to client!)

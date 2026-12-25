@@ -9,7 +9,15 @@ const PROVIDER_PRESETS = [
     provider: 'openai-compatible',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     model: 'glm-4v-flash',
-    note: '注册即有免费视觉模型额度，国内直连速度快',
+    note: '注册即有免费视觉额度（也可改填 glm-4.6v-flash），国内直连快',
+  },
+  {
+    id: 'zhipu-46v',
+    label: '智谱 BigModel（GLM-4.6V-Flash 免费新版）',
+    provider: 'openai-compatible',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'glm-4.6v-flash',
+    note: '智谱新一代免费视觉模型，定位与中文识菜更强',
   },
   {
     id: 'dashscope',
@@ -69,6 +77,64 @@ const PROVIDER_PRESETS = [
   },
 ];
 
+const IMAGE_EDIT_PRESETS = [
+  {
+    id: 'modelscope-qwen',
+    label: '魔搭 ModelScope（Qwen-Image-Edit 免费推荐）',
+    provider: 'modelscope',
+    baseUrl: 'https://api-inference.modelscope.cn/v1',
+    model: 'Qwen/Qwen-Image-Edit',
+    note: '绑定实名阿里云即享每日免费额度，国内直连，保真净桌精修效果好',
+  },
+  {
+    id: 'modelscope-muse',
+    label: '魔搭 ModelScope（MusePublic 备用）',
+    provider: 'modelscope',
+    baseUrl: 'https://api-inference.modelscope.cn/v1',
+    model: 'MusePublic/Qwen-Image-Edit',
+    note: '同属魔搭免费队列，主模型拥挤时可一键切换',
+  },
+  {
+    id: 'dashscope-qwen-plus',
+    label: '阿里云百炼（qwen-image-edit-plus）',
+    provider: 'dashscope',
+    baseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+    model: 'qwen-image-edit-plus',
+    note: '阿里云官方商用稳定通道（约 ¥0.20/张，新用户有免费额度）',
+  },
+  {
+    id: 'dashscope-wanx',
+    label: '阿里云百炼（wanx2.1-imageedit）',
+    provider: 'dashscope',
+    baseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+    model: 'wanx2.1-imageedit',
+    note: '万相 2.1 图像编辑（约 ¥0.14/张，新用户常送 500 张额度）',
+  },
+  {
+    id: 'openai-compatible',
+    label: '自定义 OpenAI 兼容修图接口',
+    provider: 'openai-compatible',
+    baseUrl: 'https://api-inference.modelscope.cn/v1',
+    model: 'Qwen/Qwen-Image-Edit',
+    note: '支持 OneAPI / 中转站等兼容 /images/generations 接口',
+  },
+];
+
+const IMAGE_EDIT_BG_STYLES = {
+  'warm-table': {
+    label: '暖米色简约餐桌（与家味配色统一）',
+    promptDesc: '浅暖米色哑光餐桌桌面',
+  },
+  'wood-table': {
+    label: '浅原木餐桌',
+    promptDesc: '干净柔和的日式浅原木木纹餐桌桌面',
+  },
+  'marble-table': {
+    label: '浅白大理石餐桌',
+    promptDesc: '简洁干净的浅白色细纹大理石餐桌桌面',
+  },
+};
+
 function maskApiKey(key) {
   if (!key || typeof key !== 'string') return '';
   const k = key.trim();
@@ -108,6 +174,54 @@ function getEffectiveAiConfig(store) {
     source: store.getSetting('ai_api_key')
       ? 'database'
       : process.env.AI_API_KEY
+        ? 'env'
+        : 'none',
+  };
+}
+
+function getEffectiveImageEditConfig(store) {
+  const provider =
+    store.getSetting('image_edit_provider') ||
+    process.env.IMAGE_EDIT_PROVIDER ||
+    'modelscope';
+  const baseUrl = (
+    store.getSetting('image_edit_base_url') ||
+    process.env.IMAGE_EDIT_BASE_URL ||
+    'https://api-inference.modelscope.cn/v1'
+  ).replace(/\/+$/, '');
+  const apiKey =
+    store.getSetting('image_edit_api_key') ||
+    process.env.IMAGE_EDIT_API_KEY ||
+    '';
+  const model =
+    store.getSetting('image_edit_model') ||
+    process.env.IMAGE_EDIT_MODEL ||
+    'Qwen/Qwen-Image-Edit';
+  const autoSetting = store.getSetting('image_edit_auto');
+  const autoRefine =
+    autoSetting !== null
+      ? autoSetting !== '0'
+      : process.env.IMAGE_EDIT_AUTO !== '0';
+  const bgStyleRaw =
+    store.getSetting('image_edit_bg_style') ||
+    process.env.IMAGE_EDIT_BG_STYLE ||
+    'warm-table';
+  const bgStyle = IMAGE_EDIT_BG_STYLES[bgStyleRaw] ? bgStyleRaw : 'warm-table';
+
+  return {
+    provider: ['modelscope', 'dashscope', 'openai-compatible'].includes(provider)
+      ? provider
+      : 'modelscope',
+    baseUrl,
+    apiKey,
+    model,
+    autoRefine,
+    bgStyle,
+    hasApiKey: Boolean(apiKey && apiKey.trim()),
+    maskedApiKey: maskApiKey(apiKey),
+    source: store.getSetting('image_edit_api_key')
+      ? 'database'
+      : process.env.IMAGE_EDIT_API_KEY
         ? 'env'
         : 'none',
   };
@@ -154,6 +268,36 @@ function extractJsonPayload(text) {
   }
 }
 
+function sanitizeBbox(raw) {
+  if (!Array.isArray(raw) || raw.length !== 4) return null;
+  let nums = raw.map((v) => Number(v));
+  if (nums.some((n) => !Number.isFinite(n))) return null;
+  // Handle normalized 0..1 coordinates automatically
+  if (nums.every((n) => n >= 0 && n <= 1.01) && Math.max(...nums) <= 1.01) {
+    nums = nums.map((n) => Math.round(n * 1000));
+  } else {
+    nums = nums.map((n) => Math.round(n));
+  }
+  let [x1, y1, x2, y2] = nums;
+  if (x1 > x2) [x1, x2] = [x2, x1];
+  if (y1 > y2) [y1, y2] = [y2, y1];
+  x1 = Math.max(0, Math.min(1000, x1));
+  y1 = Math.max(0, Math.min(1000, y1));
+  x2 = Math.max(0, Math.min(1000, x2));
+  y2 = Math.max(0, Math.min(1000, y2));
+  if (x2 - x1 < 50 || y2 - y1 < 50) return null;
+  return [x1, y1, x2, y2];
+}
+
+function clampMaxTokensForModel(model, requested) {
+  const m = String(model || '').trim().toLowerCase();
+  // Zhipu glm-4v-flash enforces max_tokens in [1, 1024]
+  if (m === 'glm-4v-flash' || m.startsWith('glm-4v-flash-')) {
+    return Math.min(requested, 1024);
+  }
+  return requested;
+}
+
 async function callUniversalAi(config, { systemPrompt, userText, imageDataUrl, maxTokens = 2048 }) {
   if (!config.baseUrl) {
     throw new Error('尚未配置 AI 接口地址（Base URL）');
@@ -165,6 +309,7 @@ async function callUniversalAi(config, { systemPrompt, userText, imageDataUrl, m
     throw new Error('尚未配置 AI API Key，请先在「设置」中填写或通过环境变量配置');
   }
 
+  const effectiveMaxTokens = clampMaxTokensForModel(config.model, maxTokens);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90000);
 
@@ -184,7 +329,7 @@ async function callUniversalAi(config, { systemPrompt, userText, imageDataUrl, m
           contents: [{ role: 'user', parts }],
           generationConfig: {
             temperature: 0.2,
-            maxOutputTokens: maxTokens,
+            maxOutputTokens: effectiveMaxTokens,
           },
         }),
         signal: controller.signal,
@@ -223,7 +368,7 @@ async function callUniversalAi(config, { systemPrompt, userText, imageDataUrl, m
         },
         body: JSON.stringify({
           model: config.model,
-          max_tokens: maxTokens,
+          max_tokens: effectiveMaxTokens,
           temperature: 0.2,
           system: systemPrompt || undefined,
           messages: [{ role: 'user', content }],
@@ -260,24 +405,36 @@ async function callUniversalAi(config, { systemPrompt, userText, imageDataUrl, m
       headers.Authorization = `Bearer ${config.apiKey}`;
     }
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: config.model,
-        temperature: 0.2,
-        max_tokens: maxTokens,
-        messages: [
-          ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
-          { role: 'user', content: userContent },
-        ],
-      }),
-      signal: controller.signal,
-    });
+    const doRequest = async (tokLimit) => {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: config.model,
+          temperature: 0.2,
+          max_tokens: tokLimit,
+          messages: [
+            ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+            { role: 'user', content: userContent },
+          ],
+        }),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    };
 
-    const data = await res.json().catch(() => ({}));
+    let { res, data } = await doRequest(effectiveMaxTokens);
+    // Automatic retry if any other OpenAI-compatible provider rejects max_tokens > 1024
+    if (!res.ok && effectiveMaxTokens > 1024) {
+      const errMsg = String(data?.error?.message || data?.message || '');
+      if (/max_tokens/i.test(errMsg) && /1024/.test(errMsg)) {
+        ({ res, data } = await doRequest(1024));
+      }
+    }
+
     if (!res.ok) {
-      const msg = data?.error?.message || data?.message || `HTTP ${res.status}`;
+      const msg = data?.errors?.message || data?.error?.message || data?.message || `HTTP ${res.status}`;
       throw new Error(`AI 接口调用失败：${msg}`);
     }
     const content = data?.choices?.[0]?.message?.content;
@@ -299,44 +456,39 @@ async function callUniversalAi(config, { systemPrompt, userText, imageDataUrl, m
 async function recognizeMealPhoto(store, imageDataUrl, existingDishes) {
   const config = getEffectiveAiConfig(store);
   const existingSummary = existingDishes
-    .slice(0, 200)
+    .slice(0, 150)
     .map((d) => (d.aliases.length ? `${d.name}(别名:${d.aliases.join('/')})` : d.name))
     .join('、');
 
   const systemPrompt = `你是一位精通中国家常菜的家庭厨师助手。用户会发给你一张家里餐桌的照片（通常包含 1 到 6 道家常菜）。
-请识别照片中的每一道菜（忽略白米饭碗、筷子、茶杯、空碗等非菜品，除非是炒饭/面条/饺子等特色主食），并严格只输出 JSON，不要输出任何额外解释文字。`;
+请识别照片中的每一道菜（忽略白米饭碗、筷子、茶杯、空碗等非菜品，除非是炒饭/面条/饺子等特色主食），并定位每道菜所在盘子/碗在图中的位置，严格只输出紧凑 JSON，不要输出任何额外解释文字。`;
 
-  const userText = `请识别这张餐桌照片中的所有菜品，为每道菜分析中文菜名、分类、所需主料和常用调料。
+  const userText = `请识别这张餐桌照片中的所有菜品，为每道菜分析中文菜名、分类、所需主料、调料，以及这道菜（含整个盘子/碗）在图片中的坐标框 bbox。
 
 【家里已有菜谱名单（用于去重对齐）】：
 ${existingSummary || '（暂无已有菜谱）'}
 
 规则：
-1. 如果照片里某道菜和“已有菜谱名单”中的某道菜本质上是同一道菜（例如“西红柿炒鸡蛋”与“番茄炒蛋”），请把 "matchedExistingName" 填为已有菜谱中的原名，并尽量保持菜名一致。
-2. "category" 必须从以下 6 个中选一个：${CATEGORIES.join(' / ')}。
-   - 大荤：排骨、红烧肉、鱼、鸡鸭牛羊肉等硬菜
-   - 小荤：番茄炒蛋、青椒肉丝、木耳炒肉、虾仁炒蛋等半荤/蛋肉搭配
-   - 素菜：清炒时蔬、土豆丝、豆腐、菌菇等纯素菜
-   - 汤羹：各类汤、粥羹
-   - 主食：炒饭、面条、饺子、包子、饼等
-   - 凉菜：拍黄瓜、凉拌木耳、口水鸡等凉拌菜
-3. "effort" 必须从以下 3 个中选一个：${EFFORTS.join(' / ')}。
-4. "mainIngredients" 列出买菜需要准备的核心主料和配菜（2~6项，不含油盐酱醋）。
-5. "seasonings" 列出常用调料（如葱姜蒜、生抽、盐等）。
+1. 若某道菜与已有菜谱本质相同（如“西红柿炒鸡蛋”与“番茄炒蛋”），将 "matchedExistingName" 填为已有菜谱原名。
+2. "category" 必须为：${CATEGORIES.join(' / ')}。
+3. "effort" 必须为：${EFFORTS.join(' / ')}。
+4. "mainIngredients" 写核心主料（2~5项，不含油盐酱醋）；"seasonings" 写常用调料（2~4项）。
+5. "bbox" 必填，格式为 [x1, y1, x2, y2]，使用 0~1000 归一化整数坐标（左上角 [0,0]，右下角 [1000,1000]），框住这道菜所在的完整盘子或碗，尽量不要把旁边别的盘子框进来。
 
-请严格按如下 JSON 结构返回：
+严格返回如下 JSON：
 {
   "dishes": [
     {
-      "name": "标准家常菜名",
+      "name": "番茄炒蛋",
       "matchedExistingName": "",
-      "aliases": ["常见别名1"],
+      "aliases": ["西红柿炒鸡蛋"],
       "category": "小荤",
-      "mainIngredients": ["主料1", "主料2"],
-      "seasonings": ["调料1", "调料2"],
+      "mainIngredients": ["番茄", "鸡蛋"],
+      "seasonings": ["葱花", "盐", "白糖"],
       "effort": "快手",
-      "tags": ["下饭", "不辣"],
-      "notes": "一句话家常做法或特点"
+      "tags": ["下饭"],
+      "notes": "家常酸甜口",
+      "bbox": [120, 260, 520, 650]
     }
   ]
 }`;
@@ -345,7 +497,7 @@ ${existingSummary || '（暂无已有菜谱）'}
     systemPrompt,
     userText,
     imageDataUrl,
-    maxTokens: 2500,
+    maxTokens: 2048,
   });
 
   const parsed = extractJsonPayload(rawText);
@@ -357,6 +509,7 @@ ${existingSummary || '（暂无已有菜谱）'}
       const name = item.name.trim();
       const aliases = sanitizeStringArray(item.aliases);
       const matched = store.findMatchingDish(name, aliases, item.matchedExistingName);
+      const bbox = sanitizeBbox(item.bbox || item.box || item.box_2d);
 
       return {
         name,
@@ -367,6 +520,7 @@ ${existingSummary || '（暂无已有菜谱）'}
         effort: sanitizeEffort(item.effort),
         tags: sanitizeStringArray(item.tags),
         notes: String(item.notes || '').trim(),
+        bbox,
         duplicateMatch: matched
           ? {
               dishId: matched.dish.id,
@@ -375,6 +529,7 @@ ${existingSummary || '（暂无已有菜谱）'}
               reason: matched.reason,
               timesCooked: matched.dish.timesCooked,
               lastCookedAt: matched.dish.lastCookedAt,
+              coverImage: matched.dish.coverImage || '',
             }
           : null,
       };
@@ -430,11 +585,436 @@ async function testAiConnection(config) {
   };
 }
 
+// ===== Image Editing (ModelScope Qwen-Image-Edit / DashScope / OpenAI-compatible) =====
+function buildDishCoverEditPrompt(dishName, bgStyle) {
+  const bgInfo = IMAGE_EDIT_BG_STYLES[bgStyle] || IMAGE_EDIT_BG_STYLES['warm-table'];
+  const dishLabel = dishName ? `「${dishName}」` : '家常菜';
+  return [
+    `请对这张真实家庭餐桌单菜照片做保真净桌精修：`,
+    `1. 严格保持画面正中央这道${dishLabel}原本的食材形态、色泽、刀工、油润质感、摆盘以及所盛放的碗盘样式完全不变，绝对不要替换成其他菜或改变食材样子；`,
+    `2. 仅彻底清除画面边缘露出的其他菜盘、米饭碗、筷子、勺子和杂乱背景；若当前主菜盘沿因拍摄角度被边缘切掉或遮挡，请沿原盘子的材质和花纹自然完整补全盘沿；`,
+    `3. 将背景替换为干净柔和的${bgInfo.promptDesc}，保持顶部俯拍视角，主菜盘居中且占比约 75%，柔和自然室内光与真实盘底微弱阴影，画面清爽有食欲，不要添加任何文字、标签或水印。`,
+  ].join('');
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function downloadImageResult(urlOrB64) {
+  if (!urlOrB64 || typeof urlOrB64 !== 'string') {
+    throw new Error('修图接口未返回有效图片数据');
+  }
+  const trimmed = urlOrB64.trim();
+  if (trimmed.startsWith('data:image/')) {
+    const { mimeType, base64 } = parseDataUrl(trimmed);
+    return { buffer: Buffer.from(base64, 'base64'), mimeType };
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const res = await fetch(trimmed, { signal: controller.signal });
+      if (!res.ok) {
+        throw new Error(`下载精修图片失败 (HTTP ${res.status})`);
+      }
+      const arrayBuf = await res.arrayBuffer();
+      const buffer = Buffer.from(arrayBuf);
+      if (!buffer.length) throw new Error('下载到的精修图片为空');
+      const ct = String(res.headers.get('content-type') || 'image/jpeg').toLowerCase();
+      let mimeType = 'image/jpeg';
+      if (ct.includes('png')) mimeType = 'image/png';
+      else if (ct.includes('webp')) mimeType = 'image/webp';
+      return { buffer, mimeType };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  // Raw base64 fallback
+  return { buffer: Buffer.from(trimmed, 'base64'), mimeType: 'image/png' };
+}
+
+function extractImageFromPayload(data) {
+  if (!data || typeof data !== 'object') return null;
+  if (Array.isArray(data.output_images) && data.output_images[0]) return data.output_images[0];
+  if (Array.isArray(data.images) && data.images[0]) {
+    const first = data.images[0];
+    return typeof first === 'string' ? first : first.url || first.b64_json || null;
+  }
+  if (Array.isArray(data.data) && data.data[0]) {
+    const first = data.data[0];
+    return typeof first === 'string' ? first : first.url || first.b64_json || null;
+  }
+  // DashScope multimodal-generation response shape
+  const choices = data?.output?.choices;
+  if (Array.isArray(choices) && choices[0]?.message?.content) {
+    const content = choices[0].message.content;
+    if (Array.isArray(content)) {
+      const imgBlock = content.find((c) => c && (c.image || c.image_url));
+      if (imgBlock) return imgBlock.image || imgBlock.image_url;
+    }
+  }
+  // DashScope async task results shape
+  const results = data?.output?.results;
+  if (Array.isArray(results) && results[0]?.url) {
+    return results[0].url;
+  }
+  return null;
+}
+
+function extractApiErrorMessage(data, status) {
+  return (
+    data?.errors?.message ||
+    data?.error?.message ||
+    data?.message ||
+    data?.output?.message ||
+    `HTTP ${status}`
+  );
+}
+
+async function refineDishCoverWithModelScope(config, { imageDataUrl, prompt }) {
+  const endpoint = config.baseUrl.endsWith('/images/generations')
+    ? config.baseUrl
+    : `${config.baseUrl}/images/generations`;
+  const tasksBase = config.baseUrl.endsWith('/images/generations')
+    ? config.baseUrl.replace(/\/images\/generations$/, '/tasks')
+    : `${config.baseUrl}/tasks`;
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${config.apiKey}`,
+    'X-ModelScope-Async-Mode': 'true',
+  };
+
+  const submitOnce = async (imageUrlField) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: config.model,
+          prompt,
+          image_url: imageUrlField,
+        }),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      return { res, data };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // Qwen/Qwen-Image-Edit on ModelScope accepts image_url as array [dataUrl] (or string in older variants)
+  let { res, data } = await submitOnce([imageDataUrl]);
+  if (!res.ok && (res.status === 400 || res.status === 422)) {
+    const errText = extractApiErrorMessage(data, res.status);
+    if (/image_url|string|list|array|type|schema/i.test(String(errText))) {
+      ({ res, data } = await submitOnce(imageDataUrl));
+    }
+  }
+
+  if (!res.ok) {
+    throw new Error(`魔搭修图接口调用失败：${extractApiErrorMessage(data, res.status)}`);
+  }
+
+  // Some endpoints may return immediately without async task_id
+  const directImg = extractImageFromPayload(data);
+  if (directImg) {
+    return await downloadImageResult(directImg);
+  }
+
+  const taskId = data?.task_id;
+  if (!taskId) {
+    throw new Error('魔搭修图接口未返回任务 ID 或图片结果');
+  }
+
+  // Poll async task up to 120 seconds
+  const deadline = Date.now() + 120000;
+  while (Date.now() < deadline) {
+    await sleep(3000);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    let pollRes;
+    let pollData;
+    try {
+      pollRes = await fetch(`${tasksBase}/${encodeURIComponent(taskId)}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          'X-ModelScope-Task-Type': 'image_generation',
+        },
+        signal: controller.signal,
+      });
+      pollData = await pollRes.json().catch(() => ({}));
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!pollRes.ok) {
+      throw new Error(`查询魔搭修图任务失败：${extractApiErrorMessage(pollData, pollRes.status)}`);
+    }
+
+    const status = String(pollData?.task_status || '').toUpperCase();
+    if (status === 'SUCCEED' || status === 'SUCCEEDED') {
+      const imgRef = extractImageFromPayload(pollData);
+      if (!imgRef) {
+        throw new Error('魔搭修图任务已完成，但未返回图片地址');
+      }
+      return await downloadImageResult(imgRef);
+    }
+    if (status === 'FAILED' || status === 'CANCELED') {
+      throw new Error(`魔搭修图任务失败：${extractApiErrorMessage(pollData, pollRes.status)}`);
+    }
+  }
+
+  throw new Error('魔搭修图排队超时（超过 120 秒），免费队列可能较忙，请稍后重试');
+}
+
+async function refineDishCoverWithDashScope(config, { imageDataUrl, prompt }) {
+  const isWanx = /^wanx/i.test(config.model);
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${config.apiKey}`,
+  };
+
+  if (!isWanx) {
+    // qwen-image-edit / qwen-image-edit-plus synchronous multimodal-generation endpoint
+    const endpoint = `${config.baseUrl}/services/aigc/multimodal-generation/generation`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 90000);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: config.model,
+          input: {
+            messages: [
+              {
+                role: 'user',
+                content: [{ image: imageDataUrl }, { text: prompt }],
+              },
+            ],
+          },
+          parameters: {
+            n: 1,
+            watermark: false,
+          },
+        }),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(`阿里云百炼修图失败：${extractApiErrorMessage(data, res.status)}`);
+      }
+      const imgRef = extractImageFromPayload(data);
+      if (!imgRef) throw new Error('阿里云百炼未返回精修图片');
+      return await downloadImageResult(imgRef);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // wanx2.1-imageedit async image-synthesis endpoint
+  const endpoint = `${config.baseUrl}/services/aigc/image2image/image-synthesis`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { ...headers, 'X-DashScope-Async': 'enable' },
+    body: JSON.stringify({
+      model: config.model,
+      input: {
+        function: 'description_edit',
+        prompt,
+        base_image_url: imageDataUrl,
+      },
+      parameters: { n: 1 },
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`阿里云万相修图失败：${extractApiErrorMessage(data, res.status)}`);
+  }
+  const taskId = data?.output?.task_id;
+  if (!taskId) {
+    const directImg = extractImageFromPayload(data);
+    if (directImg) return await downloadImageResult(directImg);
+    throw new Error('阿里云万相未返回任务 ID');
+  }
+
+  const deadline = Date.now() + 120000;
+  while (Date.now() < deadline) {
+    await sleep(3000);
+    const pollRes = await fetch(`${config.baseUrl}/tasks/${encodeURIComponent(taskId)}`, {
+      headers: { Authorization: `Bearer ${config.apiKey}` },
+    });
+    const pollData = await pollRes.json().catch(() => ({}));
+    if (!pollRes.ok) {
+      throw new Error(`查询阿里云修图任务失败：${extractApiErrorMessage(pollData, pollRes.status)}`);
+    }
+    const status = String(pollData?.output?.task_status || '').toUpperCase();
+    if (status === 'SUCCEEDED') {
+      const imgRef = extractImageFromPayload(pollData);
+      if (!imgRef) throw new Error('阿里云修图完成但未返回图片');
+      return await downloadImageResult(imgRef);
+    }
+    if (status === 'FAILED' || status === 'CANCELED') {
+      throw new Error(`阿里云修图任务失败：${extractApiErrorMessage(pollData, pollRes.status)}`);
+    }
+  }
+  throw new Error('阿里云修图任务超时（120秒）');
+}
+
+async function refineDishCoverWithOpenAiCompat(config, { imageDataUrl, prompt }) {
+  const endpoint = config.baseUrl.endsWith('/images/generations')
+    ? config.baseUrl
+    : `${config.baseUrl}/images/generations`;
+  const headers = { 'Content-Type': 'application/json' };
+  if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: config.model,
+        prompt,
+        image_url: [imageDataUrl],
+        n: 1,
+      }),
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(`修图接口调用失败：${extractApiErrorMessage(data, res.status)}`);
+    }
+    const imgRef = extractImageFromPayload(data);
+    if (!imgRef) throw new Error('修图接口未返回有效图片');
+    return await downloadImageResult(imgRef);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refineDishCover(store, { imageDataUrl, dishName, bgStyle }) {
+  const config = getEffectiveImageEditConfig(store);
+  if (!config.baseUrl) {
+    throw new Error('尚未配置单菜封面修图接口地址');
+  }
+  if (!config.apiKey) {
+    throw new Error('尚未配置魔搭 / 修图 API Token，请先前往「设置与安全」填写');
+  }
+  // Validate dataUrl format
+  parseDataUrl(imageDataUrl);
+  const effectiveBg = bgStyle && IMAGE_EDIT_BG_STYLES[bgStyle] ? bgStyle : config.bgStyle;
+  const prompt = buildDishCoverEditPrompt(dishName, effectiveBg);
+
+  if (config.provider === 'dashscope') {
+    return await refineDishCoverWithDashScope(config, { imageDataUrl, prompt });
+  }
+  if (config.provider === 'openai-compatible') {
+    return await refineDishCoverWithOpenAiCompat(config, { imageDataUrl, prompt });
+  }
+  return await refineDishCoverWithModelScope(config, { imageDataUrl, prompt });
+}
+
+async function testImageEditConnection(config) {
+  const started = Date.now();
+  if (!config.baseUrl) throw new Error('请填写接口地址（Base URL）');
+  if (!config.apiKey) throw new Error('请先填写魔搭 Token 或 API Key');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    if (config.provider === 'modelscope') {
+      // 1. Check /models reachability & whether requested model exists
+      let modelFound = false;
+      try {
+        const mRes = await fetch(`${config.baseUrl}/models`, {
+          headers: { Authorization: `Bearer ${config.apiKey}` },
+          signal: controller.signal,
+        });
+        if (mRes.ok) {
+          const mData = await mRes.json().catch(() => ({}));
+          if (Array.isArray(mData?.data)) {
+            modelFound = mData.data.some((m) => m.id === config.model);
+          }
+        }
+      } catch {
+        // Ignore model list probe failure, rely on auth check below
+      }
+
+      // 2. Verify token auth on /images/generations without consuming generation quota
+      const endpoint = config.baseUrl.endsWith('/images/generations')
+        ? config.baseUrl
+        : `${config.baseUrl}/images/generations`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`,
+          'X-ModelScope-Async-Mode': 'true',
+        },
+        body: JSON.stringify({ model: config.model }),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(`Token 鉴权失败：${extractApiErrorMessage(data, res.status)}`);
+      }
+      return {
+        ok: true,
+        latencyMs: Date.now() - started,
+        detail: modelFound
+          ? `魔搭 Token 验证通过，已确认在线模型「${config.model}」可用`
+          : `魔搭 Token 鉴权通过（模型：${config.model}）`,
+      };
+    }
+
+    // For DashScope or OpenAI-compatible, verify endpoint reachability and auth
+    const probeUrl =
+      config.provider === 'dashscope'
+        ? `${config.baseUrl}/tasks/invalid-auth-probe`
+        : `${config.baseUrl}/models`;
+    const res = await fetch(probeUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${config.apiKey}` },
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`API Key 鉴权失败：${extractApiErrorMessage(data, res.status)}`);
+    }
+    return {
+      ok: true,
+      latencyMs: Date.now() - started,
+      detail: `接口连通且鉴权通过（${config.model}）`,
+    };
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error('连接超时（20秒），请检查网络');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 module.exports = {
   PROVIDER_PRESETS,
+  IMAGE_EDIT_PRESETS,
+  IMAGE_EDIT_BG_STYLES,
   getEffectiveAiConfig,
+  getEffectiveImageEditConfig,
   parseDataUrl,
+  sanitizeBbox,
   recognizeMealPhoto,
   analyzeDishIngredients,
   testAiConnection,
+  refineDishCover,
+  testImageEditConnection,
 };
