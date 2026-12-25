@@ -286,9 +286,11 @@
       badge.textContent = `已配置 Key (${cfg.maskedApiKey})`;
       badge.className = 'status-badge ok';
       hint.textContent =
-        cfg.source === 'env'
-          ? `当前读取自环境变量：${cfg.maskedApiKey}（在此填写新 Key 可覆盖保存）`
-          : `后端已安全保管：${cfg.maskedApiKey}（留空保存将保留现有 Key）`;
+        cfg.source === 'shared-modelscope'
+          ? `已自动复用魔搭修图保存的 Token：${cfg.maskedApiKey}（无需重复粘贴）`
+          : cfg.source === 'env'
+            ? `当前读取自环境变量：${cfg.maskedApiKey}（在此填写新 Key 可覆盖保存）`
+            : `后端已安全保管：${cfg.maskedApiKey}（留空保存将保留现有 Key）`;
       $('#ai-missing-banner').classList.add('hidden');
     } else if (isLocal) {
       badge.textContent = '本地接口（免 Key）';
@@ -326,7 +328,11 @@
       $('#ai-provider').value = preset.provider;
       $('#ai-base-url').value = preset.baseUrl;
       $('#ai-model').value = preset.model;
-      toast(`已填入「${preset.label}」参数，填上 Key 后记得保存`, 'info');
+      if (/modelscope\.cn/i.test(preset.baseUrl) && state.imageEditConfig?.hasApiKey) {
+        toast(`已填入「${preset.label}」，直接点「保存接口配置」即可自动复用魔搭 Token`, 'info');
+      } else {
+        toast(`已填入「${preset.label}」参数，填上 Key 后记得保存`, 'info');
+      }
     });
   }
 
@@ -1109,6 +1115,13 @@
                 <div class="queue-actions">
                   <button type="button" class="btn btn-ghost btn-sm" data-job-action="add-dish" data-job-id="${job.id}">+ 补录一道菜</button>
                   ${job.status === 'error' ? `<button type="button" class="btn btn-secondary btn-sm" data-job-action="retry" data-job-id="${job.id}">重新 AI 识别</button>` : ''}
+                  ${
+                    job.status === 'error' &&
+                    state.imageEditConfig?.hasApiKey &&
+                    !/modelscope\.cn/i.test(state.aiConfig?.baseUrl || '')
+                      ? `<button type="button" class="btn btn-primary btn-sm" data-job-action="switch-modelscope-retry" data-job-id="${job.id}">一键改用魔搭识菜并重试</button>`
+                      : ''
+                  }
                 </div>
                 <button type="button" class="btn btn-primary" data-job-action="commit" data-job-id="${job.id}">确认入库本餐</button>
               </div>
@@ -1317,6 +1330,20 @@
       job.dishes = [];
       renderUploadQueue();
       processUploadQueue();
+    } else if (action === 'switch-modelscope-retry') {
+      btn.disabled = true;
+      try {
+        await api('/api/settings/ai/use-modelscope', { method: 'POST', body: {} });
+        await loadAiSettings();
+        toast('已一键切换为魔搭免费视觉识菜（自动复用魔搭 Token），正在重新识别…', 'success');
+        job.status = 'queued';
+        job.dishes = [];
+        renderUploadQueue();
+        processUploadQueue();
+      } catch (err) {
+        toast(err.message || '切换失败', 'error');
+        btn.disabled = false;
+      }
     } else if (action === 'commit') {
       btn.disabled = true;
       try {

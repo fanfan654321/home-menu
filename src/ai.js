@@ -4,6 +4,22 @@ const { CATEGORIES, EFFORTS, sanitizeCategory, sanitizeEffort, sanitizeStringArr
 
 const PROVIDER_PRESETS = [
   {
+    id: 'modelscope-internvl',
+    label: '魔搭 ModelScope（书生 InternVL3.5-241B 免费推荐）',
+    provider: 'openai-compatible',
+    baseUrl: 'https://api-inference.modelscope.cn/v1',
+    model: 'OpenGVLab/InternVL3_5-241B-A28B',
+    note: '241B 旗舰视觉模型，识菜与盘子定位框极准，自动复用魔搭 Token',
+  },
+  {
+    id: 'modelscope-ernie',
+    label: '魔搭 ModelScope（文心 ERNIE-4.5-VL 免费极速）',
+    provider: 'openai-compatible',
+    baseUrl: 'https://api-inference.modelscope.cn/v1',
+    model: 'PaddlePaddle/ERNIE-4.5-VL-28B-A3B-PT',
+    note: '中文家常菜识别快、响应稳，自动复用魔搭 Token',
+  },
+  {
     id: 'zhipu',
     label: '智谱 BigModel（GLM-4V-Flash 免费）',
     provider: 'openai-compatible',
@@ -142,6 +158,10 @@ function maskApiKey(key) {
   return `${k.slice(0, 4)}****${k.slice(-4)}`;
 }
 
+function isModelScopeUrl(url) {
+  return /modelscope\.cn/i.test(String(url || ''));
+}
+
 function getEffectiveAiConfig(store) {
   // UI settings override env defaults if saved; env vars work out-of-the-box for Docker deployments.
   const provider =
@@ -153,10 +173,25 @@ function getEffectiveAiConfig(store) {
     process.env.AI_BASE_URL ||
     'https://open.bigmodel.cn/api/paas/v4'
   ).replace(/\/+$/, '');
-  const apiKey =
-    store.getSetting('ai_api_key') ||
-    process.env.AI_API_KEY ||
-    '';
+  const savedAiKey = store.getSetting('ai_api_key') || process.env.AI_API_KEY || '';
+  const savedImageEditKey = store.getSetting('image_edit_api_key') || process.env.IMAGE_EDIT_API_KEY || '';
+  let apiKey = savedAiKey;
+  let source = store.getSetting('ai_api_key')
+    ? 'database'
+    : process.env.AI_API_KEY
+      ? 'env'
+      : 'none';
+
+  // Auto-share ModelScope ms- token from Image Edit settings when Vision AI uses ModelScope
+  if (isModelScopeUrl(baseUrl)) {
+    const aiLooksModelScope = /^ms-/i.test(apiKey.trim());
+    const editLooksModelScope = /^ms-/i.test(savedImageEditKey.trim());
+    if ((!apiKey.trim() || (!aiLooksModelScope && editLooksModelScope)) && savedImageEditKey.trim()) {
+      apiKey = savedImageEditKey.trim();
+      source = 'shared-modelscope';
+    }
+  }
+
   const model =
     store.getSetting('ai_model') ||
     process.env.AI_MODEL ||
@@ -171,11 +206,7 @@ function getEffectiveAiConfig(store) {
     model,
     hasApiKey: Boolean(apiKey && apiKey.trim()),
     maskedApiKey: maskApiKey(apiKey),
-    source: store.getSetting('ai_api_key')
-      ? 'database'
-      : process.env.AI_API_KEY
-        ? 'env'
-        : 'none',
+    source,
   };
 }
 
@@ -189,10 +220,20 @@ function getEffectiveImageEditConfig(store) {
     process.env.IMAGE_EDIT_BASE_URL ||
     'https://api-inference.modelscope.cn/v1'
   ).replace(/\/+$/, '');
-  const apiKey =
-    store.getSetting('image_edit_api_key') ||
-    process.env.IMAGE_EDIT_API_KEY ||
-    '';
+  const savedEditKey = store.getSetting('image_edit_api_key') || process.env.IMAGE_EDIT_API_KEY || '';
+  const savedAiKey = store.getSetting('ai_api_key') || process.env.AI_API_KEY || '';
+  let apiKey = savedEditKey;
+  let source = store.getSetting('image_edit_api_key')
+    ? 'database'
+    : process.env.IMAGE_EDIT_API_KEY
+      ? 'env'
+      : 'none';
+
+  if (isModelScopeUrl(baseUrl) && !apiKey.trim() && /^ms-/i.test(savedAiKey.trim())) {
+    apiKey = savedAiKey.trim();
+    source = 'shared-modelscope';
+  }
+
   const model =
     store.getSetting('image_edit_model') ||
     process.env.IMAGE_EDIT_MODEL ||
@@ -219,11 +260,7 @@ function getEffectiveImageEditConfig(store) {
     bgStyle,
     hasApiKey: Boolean(apiKey && apiKey.trim()),
     maskedApiKey: maskApiKey(apiKey),
-    source: store.getSetting('image_edit_api_key')
-      ? 'database'
-      : process.env.IMAGE_EDIT_API_KEY
-        ? 'env'
-        : 'none',
+    source,
   };
 }
 

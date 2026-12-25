@@ -588,14 +588,48 @@ async function handleApi(req, res, pathname, urlObj) {
 
   if (req.method === 'PUT' && pathname === '/api/settings/ai') {
     const body = await readJsonBody(req, 64 * 1024);
+    const nextBaseUrl =
+      body.baseUrl !== undefined ? String(body.baseUrl).trim().replace(/\/+$/, '') : undefined;
     if (body.provider) store.setSetting('ai_provider', String(body.provider).trim());
-    if (body.baseUrl !== undefined) store.setSetting('ai_base_url', String(body.baseUrl).trim().replace(/\/+$/, ''));
+    if (nextBaseUrl !== undefined) store.setSetting('ai_base_url', nextBaseUrl);
     if (body.model !== undefined) store.setSetting('ai_model', String(body.model).trim());
     if (body.clearApiKey) {
       store.deleteSetting('ai_api_key');
     } else if (typeof body.apiKey === 'string' && body.apiKey.trim()) {
       store.setSetting('ai_api_key', body.apiKey.trim());
+    } else if (nextBaseUrl && /modelscope\.cn/i.test(nextBaseUrl)) {
+      // Automatically reuse saved ModelScope token from image_edit_api_key if ai_api_key isn't an ms- token
+      const curAiKey = store.getSetting('ai_api_key') || '';
+      const editKey = store.getSetting('image_edit_api_key') || '';
+      if (!/^ms-/i.test(curAiKey.trim()) && /^ms-/i.test(editKey.trim())) {
+        store.setSetting('ai_api_key', editKey.trim());
+      }
     }
+    const cfg = getEffectiveAiConfig(store);
+    return sendJson(res, 200, {
+      ok: true,
+      provider: cfg.provider,
+      baseUrl: cfg.baseUrl,
+      model: cfg.model,
+      hasApiKey: cfg.hasApiKey,
+      maskedApiKey: cfg.maskedApiKey,
+      source: cfg.source,
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/settings/ai/use-modelscope') {
+    const body = await readJsonBody(req, 64 * 1024);
+    const model = String(body.model || 'OpenGVLab/InternVL3_5-241B-A28B').trim();
+    const editKey = (store.getSetting('image_edit_api_key') || process.env.IMAGE_EDIT_API_KEY || '').trim();
+    const curAiKey = (store.getSetting('ai_api_key') || process.env.AI_API_KEY || '').trim();
+    const msKey = /^ms-/i.test(editKey) ? editKey : /^ms-/i.test(curAiKey) ? curAiKey : editKey;
+    if (!msKey) {
+      return sendJson(res, 400, { error: '尚未保存魔搭 Token，请先在「设置与安全」填入 ms-xxxx 令牌' });
+    }
+    store.setSetting('ai_provider', 'openai-compatible');
+    store.setSetting('ai_base_url', 'https://api-inference.modelscope.cn/v1');
+    store.setSetting('ai_model', model);
+    store.setSetting('ai_api_key', msKey);
     const cfg = getEffectiveAiConfig(store);
     return sendJson(res, 200, {
       ok: true,
@@ -611,11 +645,22 @@ async function handleApi(req, res, pathname, urlObj) {
   if (req.method === 'POST' && pathname === '/api/settings/ai/test') {
     const body = await readJsonBody(req, 64 * 1024);
     const saved = getEffectiveAiConfig(store);
+    const savedEdit = getEffectiveImageEditConfig(store);
+    const targetBaseUrl = String(body.baseUrl || saved.baseUrl || '').trim().replace(/\/+$/, '');
+    let effectiveKey =
+      typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : saved.apiKey;
+    if (
+      /modelscope\.cn/i.test(targetBaseUrl) &&
+      !/^ms-/i.test(String(effectiveKey || '').trim()) &&
+      /^ms-/i.test(String(savedEdit.apiKey || '').trim())
+    ) {
+      effectiveKey = savedEdit.apiKey.trim();
+    }
     const testConfig = {
       provider: body.provider || saved.provider,
-      baseUrl: String(body.baseUrl || saved.baseUrl || '').trim().replace(/\/+$/, ''),
+      baseUrl: targetBaseUrl,
       model: String(body.model || saved.model || '').trim(),
-      apiKey: typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : saved.apiKey,
+      apiKey: effectiveKey,
     };
     const result = await testAiConnection(testConfig);
     return sendJson(res, 200, result);
