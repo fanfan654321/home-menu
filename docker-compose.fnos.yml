@@ -1,0 +1,42 @@
+# 飞牛 NAS（fnOS）专用一键部署 + 自动热更新配置
+# 用法：无需下载任何源码！直接在飞牛「Docker → Compose → 新增项目」里新建一个空目录，
+# 粘贴本文件内容保存并启动即可。以后代码更新后，Watchtower 会自动拉取新镜像并无缝重启。
+
+services:
+  home-menu:
+    image: ghcr.io/fanfan654321/home-menu:latest
+    container_name: home-menu
+    restart: unless-stopped
+    ports:
+      - "3080:3000"
+    volumes:
+      # 所有菜谱数据库 (SQLite) 与餐桌照片保存在本地 ./data，更新镜像完全不丢数据
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+      - PORT=3000
+      - DATA_DIR=/app/data
+      # 家庭访问密码：留空则首次打开网页时在浏览器里设置
+      - APP_PASSWORD=
+      # 可选：也可直接打开网页后在「设置与安全」里可视化填写 AI Key
+      - AI_PROVIDER=openai-compatible
+      - AI_BASE_URL=https://open.bigmodel.cn/api/paas/v4
+      - AI_MODEL=glm-4v-flash
+      - AI_API_KEY=
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: home-menu-updater
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - TZ=Asia/Shanghai
+      # 仅自动更新带 enable 标签的 home-menu 容器，不影响你飞牛里的其他容器
+      - WATCHTOWER_LABEL_ENABLE=true
+      # 每 5 分钟自动检查一次新版镜像，有更新即自动热更新
+      - WATCHTOWER_POLL_INTERVAL=300
+      # 更新后自动清理旧镜像，节省存储空间
+      - WATCHTOWER_CLEANUP=true

@@ -1,0 +1,22 @@
+services:
+  home-menu:
+    build: .
+    container_name: home-menu
+    restart: unless-stopped
+    ports:
+      - "3080:3000"
+    volumes:
+      # 所有菜谱数据库 (SQLite) 与上传的餐桌照片都保存在此目录，备份只需复制该文件夹
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+      - PORT=3000
+      - DATA_DIR=/app/data
+      # 家庭访问密码：留空则首次打开网页时在浏览器里设置；也可在此直接写死
+      - APP_PASSWORD=
+      # ========== 通用 AI 视觉接口配置（也可留空，部署后直接在网页“设置”中填写） ==========
+      # 协议类型：openai-compatible | gemini | anthropic
+      - AI_PROVIDER=openai-compatible
+      - AI_BASE_URL=https://open.bigmodel.cn/api/paas/v4
+      - AI_MODEL=glm-4v-flash
+      - AI_API_KEY=

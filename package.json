@@ -1,0 +1,13 @@
+{
+  "name": "home-menu",
+  "version": "1.0.0",
+  "description": "家味 · 今天吃啥 — 家庭私有菜谱识别与随机配菜应用",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "dev": "node --no-warnings --watch server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

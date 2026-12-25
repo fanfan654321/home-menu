@@ -1,0 +1,563 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { URL } = require('node:url');
+
+const { createDatabase, CATEGORIES, EFFORTS } = require('./src/db');
+const { createAuth } = require('./src/auth');
+const {
+  PROVIDER_PRESETS,
+  getEffectiveAiConfig,
+  parseDataUrl,
+  recognizeMealPhoto,
+  analyzeDishIngredients,
+  testAiConnection,
+} = require('./src/ai');
+
+// Load .env file if present (without overriding real environment variables)
+function loadDotEnv() {
+  const envPath = path.join(__dirname, '.env');
+  if (!fs.existsSync(envPath)) return;
+  const content = fs.readFileSync(envPath, 'utf8');
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).trim();
+    let val = line.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (key && process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+}
+
+loadDotEnv();
+
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
+const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+const store = createDatabase(DATA_DIR);
+const auth = createAuth(store, DATA_DIR);
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+};
+
+function setSecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+}
+
+function sendJson(res, status, data, extraHeaders = {}) {
+  setSecurityHeaders(res);
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  });
+  res.end(body);
+}
+
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        req.destroy();
+        const err = new Error('请求内容过大');
+        err.status = 413;
+        reject(err);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        const err = new Error('JSON 格式无效');
+        err.status = 400;
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function serveStaticFile(res, filePath, cacheControl = 'no-cache') {
+  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+    return;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  setSecurityHeaders(res);
+  res.writeHead(200, {
+    'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+    'Cache-Control': cacheControl,
+  });
+  fs.createReadStream(filePath).pipe(res);
+}
+
+function saveUploadedDataUrl(dataUrl) {
+  const { mimeType, base64 } = parseDataUrl(dataUrl);
+  const buf = Buffer.from(base64, 'base64');
+  if (buf.length > 10 * 1024 * 1024) {
+    throw new Error('单张图片压缩后不能超过 10MB');
+  }
+  const ext = mimeType === 'image/png' ? '.png' : mimeType === 'image/webp' ? '.webp' : '.jpg';
+  const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+  const fullPath = path.join(UPLOADS_DIR, filename);
+  fs.writeFileSync(fullPath, buf);
+  return filename;
+}
+
+function pickRandomDish(pool) {
+  if (!pool.length) return null;
+  const idx = crypto.randomInt(0, pool.length);
+  return pool[idx];
+}
+
+function matchesGroup(dish, group) {
+  if (!group || group === '任意') return true;
+  if (group === '荤菜') return dish.category === '大荤' || dish.category === '小荤';
+  return dish.category === group;
+}
+
+function isWithinRecentDays(dateStr, days) {
+  if (!dateStr || !days || days <= 0) return false;
+  const parsed = Date.parse(`${dateStr}T00:00:00Z`);
+  if (Number.isNaN(parsed)) return false;
+  const diffDays = (Date.now() - parsed) / (24 * 60 * 60 * 1000);
+  return diffDays >= 0 && diffDays < days;
+}
+
+function runRandomMeal(body) {
+  const allDishes = store.listDishes();
+  const slots = Array.isArray(body.slots) && body.slots.length
+    ? body.slots
+    : [
+        { group: '荤菜', count: 1 },
+        { group: '素菜', count: 1 },
+        { group: '汤羹', count: 1 },
+      ];
+  const avoidDays = Math.max(0, Number(body.avoidDays) || 0);
+  const effort = body.effort && body.effort !== '全部' ? body.effort : null;
+  const ingredient = typeof body.ingredient === 'string' ? body.ingredient.trim().toLowerCase() : '';
+  const usedIds = new Set(Array.isArray(body.excludeIds) ? body.excludeIds.map(Number) : []);
+
+  const selected = [];
+  const notices = new Set();
+
+  function filterCandidates(group, { useAvoid, useEffort, useIngredient }) {
+    return allDishes.filter((d) => {
+      if (usedIds.has(d.id)) return false;
+      if (!matchesGroup(d, group)) return false;
+      if (useAvoid && isWithinRecentDays(d.lastCookedAt, avoidDays)) return false;
+      if (useEffort && effort && d.effort !== effort) return false;
+      if (useIngredient && ingredient) {
+        const hay = [...d.mainIngredients, ...d.seasonings, d.name, ...d.aliases].join(' ').toLowerCase();
+        if (!hay.includes(ingredient)) return false;
+      }
+      return true;
+    });
+  }
+
+  for (const slot of slots) {
+    const group = slot.group || '任意';
+    const count = Math.min(8, Math.max(0, Number(slot.count) || 0));
+    for (let i = 0; i < count; i++) {
+      // Progressive relaxation so user always gets a sensible dish if cookbook is still small
+      let pool = filterCandidates(group, { useAvoid: true, useEffort: true, useIngredient: Boolean(ingredient) });
+      if (!pool.length && ingredient) {
+        pool = filterCandidates(group, { useAvoid: true, useEffort: true, useIngredient: false });
+        if (pool.length && selected.length === 0) {
+          notices.add(`未找到含「${body.ingredient}」的${group}，已从同分类中补充`);
+        }
+      }
+      if (!pool.length && avoidDays > 0) {
+        pool = filterCandidates(group, { useAvoid: false, useEffort: true, useIngredient: false });
+        if (pool.length) notices.add(`「${group}」菜品数量有限，已放宽最近 ${avoidDays} 天避重限制`);
+      }
+      if (!pool.length && effort) {
+        pool = filterCandidates(group, { useAvoid: false, useEffort: false, useIngredient: false });
+        if (pool.length) notices.add(`「${group}」中暂无${effort}菜，已放宽耗时筛选`);
+      }
+      if (!pool.length && group !== '任意') {
+        pool = filterCandidates('任意', { useAvoid: true, useEffort: false, useIngredient: false });
+        if (!pool.length) {
+          pool = filterCandidates('任意', { useAvoid: false, useEffort: false, useIngredient: false });
+        }
+        if (pool.length) notices.add(`菜谱中「${group}」不足，已用其他家常菜补位`);
+      }
+
+      const chosen = pickRandomDish(pool);
+      if (chosen) {
+        usedIds.add(chosen.id);
+        selected.push({ slotGroup: group, dish: chosen });
+      }
+    }
+  }
+
+  return {
+    items: selected,
+    notices: Array.from(notices),
+  };
+}
+
+async function handleApi(req, res, pathname, urlObj) {
+  // Public endpoints
+  if (req.method === 'GET' && pathname === '/api/health') {
+    return sendJson(res, 200, { ok: true, time: new Date().toISOString() });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/auth/status') {
+    return sendJson(res, 200, {
+      authenticated: auth.isAuthenticated(req),
+      passwordConfigured: auth.isPasswordConfigured(),
+      passwordManagedByEnv: auth.isPasswordManagedByEnv(),
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/setup') {
+    const body = await readJsonBody(req, 64 * 1024);
+    auth.setupInitialPassword(body.password);
+    return sendJson(
+      res,
+      200,
+      { ok: true, authenticated: true },
+      { 'Set-Cookie': auth.buildSessionCookieHeader(req, false) }
+    );
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/login') {
+    const rate = auth.checkLoginRateLimit(req);
+    if (!rate.allowed) {
+      return sendJson(res, 429, { error: rate.message });
+    }
+    const body = await readJsonBody(req, 64 * 1024);
+    if (!auth.isPasswordConfigured()) {
+      return sendJson(res, 400, { error: '尚未初始化家庭访问密码' });
+    }
+    if (!auth.verifyPassword(body.password)) {
+      auth.recordLoginFailure(req);
+      return sendJson(res, 401, { error: '密码不正确，请重试' });
+    }
+    auth.clearLoginFailures(req);
+    return sendJson(
+      res,
+      200,
+      { ok: true, authenticated: true },
+      { 'Set-Cookie': auth.buildSessionCookieHeader(req, false) }
+    );
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/logout') {
+    return sendJson(
+      res,
+      200,
+      { ok: true },
+      { 'Set-Cookie': auth.buildSessionCookieHeader(req, true) }
+    );
+  }
+
+  // All remaining API routes require valid family session
+  if (!auth.isAuthenticated(req)) {
+    return sendJson(res, 401, { error: '请先输入家庭密码登录' });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/auth/change-password') {
+    const body = await readJsonBody(req, 64 * 1024);
+    auth.changePassword(body.currentPassword, body.newPassword);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Dishes CRUD
+  if (req.method === 'GET' && pathname === '/api/dishes') {
+    const dishes = store.listDishes({
+      category: urlObj.searchParams.get('category') || undefined,
+      search: urlObj.searchParams.get('search') || undefined,
+      effort: urlObj.searchParams.get('effort') || undefined,
+      sort: urlObj.searchParams.get('sort') || undefined,
+    });
+    const allDishes = store.listDishes();
+    const categoryCounts = {};
+    for (const c of CATEGORIES) categoryCounts[c] = 0;
+    let demoCount = 0;
+    for (const d of allDishes) {
+      categoryCounts[d.category] = (categoryCounts[d.category] || 0) + 1;
+      if (d.isDemo) demoCount++;
+    }
+    return sendJson(res, 200, {
+      dishes,
+      totalCount: allDishes.length,
+      demoCount,
+      categoryCounts,
+      categories: CATEGORIES,
+      efforts: EFFORTS,
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/dishes') {
+    const body = await readJsonBody(req);
+    const dish = store.createDish(body);
+    return sendJson(res, 201, { dish });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/dishes/clear-demo') {
+    const cleared = store.clearDemoDishes();
+    return sendJson(res, 200, { ok: true, cleared });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/dishes/check-duplicate') {
+    const body = await readJsonBody(req, 64 * 1024);
+    const match = store.findMatchingDish(body.name, body.aliases);
+    return sendJson(res, 200, {
+      duplicateMatch: match
+        ? {
+            dishId: match.dish.id,
+            dishName: match.dish.name,
+            category: match.dish.category,
+            reason: match.reason,
+          }
+        : null,
+    });
+  }
+
+  const dishMatch = /^\/api\/dishes\/(\d+)$/.exec(pathname);
+  if (dishMatch) {
+    const id = Number(dishMatch[1]);
+    if (req.method === 'GET') {
+      const dish = store.getDishById(id);
+      if (!dish) return sendJson(res, 404, { error: '菜品不存在' });
+      return sendJson(res, 200, { dish });
+    }
+    if (req.method === 'PUT') {
+      const body = await readJsonBody(req);
+      const updated = store.updateDish(id, body);
+      if (!updated) return sendJson(res, 404, { error: '菜品不存在' });
+      return sendJson(res, 200, { dish: updated });
+    }
+    if (req.method === 'DELETE') {
+      const deleted = store.deleteDish(id);
+      if (!deleted) return sendJson(res, 404, { error: '菜品不存在' });
+      return sendJson(res, 200, { ok: true });
+    }
+  }
+
+  // Random meal planner
+  if (req.method === 'POST' && pathname === '/api/random') {
+    const body = await readJsonBody(req, 128 * 1024);
+    const result = runRandomMeal(body);
+    return sendJson(res, 200, result);
+  }
+
+  // Meal recognition (upload photo + universal AI vision recognition + dedup annotation)
+  if (req.method === 'POST' && pathname === '/api/meals/recognize') {
+    const rate = auth.checkAiRateLimit(req);
+    if (!rate.allowed) return sendJson(res, 429, { error: rate.message });
+
+    const body = await readJsonBody(req, 15 * 1024 * 1024);
+    if (!body.imageDataUrl) {
+      return sendJson(res, 400, { error: '请先选择餐桌照片' });
+    }
+    const imagePath = saveUploadedDataUrl(body.imageDataUrl);
+    try {
+      const existingDishes = store.listDishes();
+      const recognized = await recognizeMealPhoto(store, body.imageDataUrl, existingDishes);
+      return sendJson(res, 200, {
+        imagePath,
+        dishes: recognized,
+      });
+    } catch (err) {
+      // Still return imagePath so user can manually enter dishes against the saved photo if AI fails
+      return sendJson(res, 502, {
+        error: err.message || 'AI 识别失败',
+        imagePath,
+      });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/meals/commit') {
+    const body = await readJsonBody(req);
+    const result = store.commitMealWithDishes({
+      mealDate: body.mealDate,
+      mealSlot: body.mealSlot,
+      imagePath: body.imagePath,
+      notes: body.notes,
+      items: body.items,
+    });
+    return sendJson(res, 201, result);
+  }
+
+  if (req.method === 'POST' && pathname === '/api/meals/cook') {
+    const body = await readJsonBody(req, 128 * 1024);
+    const result = store.recordCookedMeal(body.dishIds, body.mealDate, body.mealSlot);
+    return sendJson(res, 201, result);
+  }
+
+  if (req.method === 'GET' && pathname === '/api/meals') {
+    const limit = Number(urlObj.searchParams.get('limit')) || 50;
+    return sendJson(res, 200, { meals: store.listMeals(limit) });
+  }
+
+  const mealMatch = /^\/api\/meals\/(\d+)$/.exec(pathname);
+  if (mealMatch && req.method === 'DELETE') {
+    const result = store.deleteMeal(Number(mealMatch[1]));
+    if (!result.deleted) return sendJson(res, 404, { error: '记录不存在' });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Single dish AI ingredient analysis
+  if (req.method === 'POST' && pathname === '/api/ai/analyze-dish') {
+    const rate = auth.checkAiRateLimit(req);
+    if (!rate.allowed) return sendJson(res, 429, { error: rate.message });
+
+    const body = await readJsonBody(req, 64 * 1024);
+    const dishName = String(body.name || '').trim();
+    if (!dishName) return sendJson(res, 400, { error: '请先填写菜名' });
+    const analysis = await analyzeDishIngredients(store, dishName);
+    return sendJson(res, 200, { analysis });
+  }
+
+  // AI settings (NEVER returns raw API key to client!)
+  if (req.method === 'GET' && pathname === '/api/settings/ai') {
+    const cfg = getEffectiveAiConfig(store);
+    return sendJson(res, 200, {
+      provider: cfg.provider,
+      baseUrl: cfg.baseUrl,
+      model: cfg.model,
+      hasApiKey: cfg.hasApiKey,
+      maskedApiKey: cfg.maskedApiKey,
+      source: cfg.source,
+      presets: PROVIDER_PRESETS,
+    });
+  }
+
+  if (req.method === 'PUT' && pathname === '/api/settings/ai') {
+    const body = await readJsonBody(req, 64 * 1024);
+    if (body.provider) store.setSetting('ai_provider', String(body.provider).trim());
+    if (body.baseUrl !== undefined) store.setSetting('ai_base_url', String(body.baseUrl).trim().replace(/\/+$/, ''));
+    if (body.model !== undefined) store.setSetting('ai_model', String(body.model).trim());
+    if (body.clearApiKey) {
+      store.deleteSetting('ai_api_key');
+    } else if (typeof body.apiKey === 'string' && body.apiKey.trim()) {
+      store.setSetting('ai_api_key', body.apiKey.trim());
+    }
+    const cfg = getEffectiveAiConfig(store);
+    return sendJson(res, 200, {
+      ok: true,
+      provider: cfg.provider,
+      baseUrl: cfg.baseUrl,
+      model: cfg.model,
+      hasApiKey: cfg.hasApiKey,
+      maskedApiKey: cfg.maskedApiKey,
+      source: cfg.source,
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/settings/ai/test') {
+    const body = await readJsonBody(req, 64 * 1024);
+    const saved = getEffectiveAiConfig(store);
+    const testConfig = {
+      provider: body.provider || saved.provider,
+      baseUrl: String(body.baseUrl || saved.baseUrl || '').trim().replace(/\/+$/, ''),
+      model: String(body.model || saved.model || '').trim(),
+      apiKey: typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : saved.apiKey,
+    };
+    const result = await testAiConnection(testConfig);
+    return sendJson(res, 200, result);
+  }
+
+  // Backup export & import
+  if (req.method === 'GET' && pathname === '/api/backup/export') {
+    const payload = store.exportAllData();
+    return sendJson(res, 200, payload, {
+      'Content-Disposition': `attachment; filename="home-menu-backup-${new Date().toISOString().slice(0, 10)}.json"`,
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/backup/import') {
+    const body = await readJsonBody(req, 5 * 1024 * 1024);
+    const result = store.importDishesData(body);
+    return sendJson(res, 200, { ok: true, ...result });
+  }
+
+  return sendJson(res, 404, { error: '接口不存在' });
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const pathname = decodeURIComponent(urlObj.pathname);
+
+    if (pathname.startsWith('/api/')) {
+      return await handleApi(req, res, pathname, urlObj);
+    }
+
+    // Authenticated meal photo serving (strictly guarded against path traversal & unauthenticated access)
+    if (pathname.startsWith('/uploads/')) {
+      if (!auth.isAuthenticated(req)) {
+        res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Unauthorized');
+        return;
+      }
+      const basename = path.basename(pathname.slice('/uploads/'.length));
+      if (!basename || basename.includes('..')) {
+        res.writeHead(400);
+        res.end('Bad Request');
+        return;
+      }
+      const target = path.join(UPLOADS_DIR, basename);
+      return serveStaticFile(res, target, 'private, max-age=86400');
+    }
+
+    // Public static frontend assets
+    const requestedPath = pathname === '/' ? '/index.html' : pathname;
+    const safeRel = path.normalize(requestedPath).replace(/^(\.\.(\/|\\|$))+/, '');
+    const filePath = path.join(PUBLIC_DIR, safeRel);
+
+    if (filePath.startsWith(PUBLIC_DIR) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+      return serveStaticFile(res, filePath);
+    }
+
+    // Fallback to SPA shell
+    return serveStaticFile(res, path.join(PUBLIC_DIR, 'index.html'));
+  } catch (err) {
+    const status = err.status || (err.code === 'DUPLICATE_DISH' ? 409 : 400);
+    return sendJson(res, status, {
+      error: err.message || '服务器内部错误',
+      code: err.code || undefined,
+      existingDish: err.existingDish || undefined,
+    });
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`[家味 · 今天吃啥] 服务已启动: http://${HOST}:${PORT}`);
+  console.log(`[数据目录] ${DATA_DIR}`);
+});
