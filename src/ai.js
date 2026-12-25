@@ -151,9 +151,17 @@ const IMAGE_EDIT_BG_STYLES = {
   },
 };
 
-function maskApiKey(key) {
+function cleanApiKey(key) {
   if (!key || typeof key !== 'string') return '';
-  const k = key.trim();
+  return key
+    .trim()
+    .replace(/^bearer\s+/i, '')
+    .replace(/[\r\n\t\s]+/g, '');
+}
+
+function maskApiKey(key) {
+  const k = cleanApiKey(key);
+  if (!k) return '';
   if (k.length <= 8) return '****';
   return `${k.slice(0, 4)}****${k.slice(-4)}`;
 }
@@ -173,8 +181,15 @@ function getEffectiveAiConfig(store) {
     process.env.AI_BASE_URL ||
     'https://open.bigmodel.cn/api/paas/v4'
   ).replace(/\/+$/, '');
-  const savedAiKey = store.getSetting('ai_api_key') || process.env.AI_API_KEY || '';
-  const savedImageEditKey = store.getSetting('image_edit_api_key') || process.env.IMAGE_EDIT_API_KEY || '';
+  const savedAiKey = cleanApiKey(store.getSetting('ai_api_key') || process.env.AI_API_KEY || '');
+  const savedImageEditKey = cleanApiKey(
+    store.getSetting('image_edit_api_key') || process.env.IMAGE_EDIT_API_KEY || ''
+  );
+  const savedImageEditBase = (
+    store.getSetting('image_edit_base_url') ||
+    process.env.IMAGE_EDIT_BASE_URL ||
+    'https://api-inference.modelscope.cn/v1'
+  ).replace(/\/+$/, '');
   let apiKey = savedAiKey;
   let source = store.getSetting('ai_api_key')
     ? 'database'
@@ -182,12 +197,11 @@ function getEffectiveAiConfig(store) {
       ? 'env'
       : 'none';
 
-  // Auto-share ModelScope ms- token from Image Edit settings when Vision AI uses ModelScope
-  if (isModelScopeUrl(baseUrl)) {
-    const aiLooksModelScope = /^ms-/i.test(apiKey.trim());
-    const editLooksModelScope = /^ms-/i.test(savedImageEditKey.trim());
-    if ((!apiKey.trim() || (!aiLooksModelScope && editLooksModelScope)) && savedImageEditKey.trim()) {
-      apiKey = savedImageEditKey.trim();
+  // Auto-share ModelScope token from Image Edit settings when Vision AI uses ModelScope
+  if (isModelScopeUrl(baseUrl) && isModelScopeUrl(savedImageEditBase) && savedImageEditKey) {
+    const aiLooksZhipu = /^[0-9a-f]{16,}\.[A-Za-z0-9]+$/i.test(apiKey);
+    if (!apiKey || aiLooksZhipu) {
+      apiKey = savedImageEditKey;
       source = 'shared-modelscope';
     }
   }
@@ -204,7 +218,7 @@ function getEffectiveAiConfig(store) {
     baseUrl,
     apiKey,
     model,
-    hasApiKey: Boolean(apiKey && apiKey.trim()),
+    hasApiKey: Boolean(apiKey),
     maskedApiKey: maskApiKey(apiKey),
     source,
   };
@@ -220,8 +234,11 @@ function getEffectiveImageEditConfig(store) {
     process.env.IMAGE_EDIT_BASE_URL ||
     'https://api-inference.modelscope.cn/v1'
   ).replace(/\/+$/, '');
-  const savedEditKey = store.getSetting('image_edit_api_key') || process.env.IMAGE_EDIT_API_KEY || '';
-  const savedAiKey = store.getSetting('ai_api_key') || process.env.AI_API_KEY || '';
+  const savedEditKey = cleanApiKey(
+    store.getSetting('image_edit_api_key') || process.env.IMAGE_EDIT_API_KEY || ''
+  );
+  const savedAiKey = cleanApiKey(store.getSetting('ai_api_key') || process.env.AI_API_KEY || '');
+  const savedAiBase = (store.getSetting('ai_base_url') || process.env.AI_BASE_URL || '').replace(/\/+$/, '');
   let apiKey = savedEditKey;
   let source = store.getSetting('image_edit_api_key')
     ? 'database'
@@ -229,8 +246,8 @@ function getEffectiveImageEditConfig(store) {
       ? 'env'
       : 'none';
 
-  if (isModelScopeUrl(baseUrl) && !apiKey.trim() && /^ms-/i.test(savedAiKey.trim())) {
-    apiKey = savedAiKey.trim();
+  if (isModelScopeUrl(baseUrl) && !apiKey && isModelScopeUrl(savedAiBase) && savedAiKey) {
+    apiKey = savedAiKey;
     source = 'shared-modelscope';
   }
 
@@ -457,21 +474,27 @@ async function callUniversalAi(config, { systemPrompt, userText, imageDataUrl, m
         }),
         signal: controller.signal,
       });
-      const data = await res.json().catch(() => ({}));
-      return { res, data };
+      const rawBody = await res.text().catch(() => '');
+      let data = {};
+      try {
+        data = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        data = {};
+      }
+      return { res, data, rawBody };
     };
 
-    let { res, data } = await doRequest(effectiveMaxTokens);
+    let { res, data, rawBody } = await doRequest(effectiveMaxTokens);
     // Automatic retry if any other OpenAI-compatible provider rejects max_tokens > 1024
     if (!res.ok && effectiveMaxTokens > 1024) {
-      const errMsg = String(data?.error?.message || data?.message || '');
+      const errMsg = extractApiErrorMessage(data, res.status, rawBody);
       if (/max_tokens/i.test(errMsg) && /1024/.test(errMsg)) {
-        ({ res, data } = await doRequest(1024));
+        ({ res, data, rawBody } = await doRequest(1024));
       }
     }
 
     if (!res.ok) {
-      const msg = data?.errors?.message || data?.error?.message || data?.message || `HTTP ${res.status}`;
+      const msg = extractApiErrorMessage(data, res.status, rawBody);
       throw new Error(`AI 接口调用失败：${msg}`);
     }
     const content = data?.choices?.[0]?.message?.content;
@@ -699,14 +722,21 @@ function extractImageFromPayload(data) {
   return null;
 }
 
-function extractApiErrorMessage(data, status) {
-  return (
+function extractApiErrorMessage(data, status, rawText = '') {
+  const fromJson =
     data?.errors?.message ||
+    (typeof data?.errors === 'string' ? data.errors : '') ||
     data?.error?.message ||
+    (typeof data?.error === 'string' ? data.error : '') ||
     data?.message ||
-    data?.output?.message ||
-    `HTTP ${status}`
-  );
+    data?.Message ||
+    data?.detail ||
+    data?.msg ||
+    data?.output?.message;
+  if (fromJson) return String(fromJson).trim();
+  const snippet = String(rawText || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (snippet) return `HTTP ${status} (${snippet.slice(0, 180)})`;
+  return `HTTP ${status}`;
 }
 
 async function refineDishCoverWithModelScope(config, { imageDataUrl, prompt }) {
@@ -999,9 +1029,15 @@ async function testImageEditConnection(config) {
         body: JSON.stringify({ model: config.model }),
         signal: controller.signal,
       });
-      const data = await res.json().catch(() => ({}));
+      const rawBody = await res.text().catch(() => '');
+      let data = {};
+      try {
+        data = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        data = {};
+      }
       if (res.status === 401 || res.status === 403) {
-        throw new Error(`Token 鉴权失败：${extractApiErrorMessage(data, res.status)}`);
+        throw new Error(`Token 鉴权失败：${extractApiErrorMessage(data, res.status, rawBody)}`);
       }
       return {
         ok: true,
