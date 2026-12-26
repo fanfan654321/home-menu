@@ -70,12 +70,27 @@ html, body {
   gap: clamp(8px, 1.4dvh, 16px);
 }
 
-/* Allow graceful scrolling ONLY when user custom-picks 5+ dishes */
+/* Allow graceful touch-scrolling inside the 100dvh shell (body stays overflow:hidden) when mega-feast 9+ dishes! */
 .viewport-shell.allow-scroll {
-  height: auto;
-  min-height: 100dvh;
-  max-height: none;
+  height: 100dvh;
+  max-height: 100dvh;
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  justify-content: flex-start;
+}
+
+.viewport-shell.allow-scroll .hero-stage {
+  flex: 1 0 auto;
+  justify-content: flex-start;
+  padding: 4px 0 12px;
+}
+
+.viewport-shell.allow-scroll .dock-anchor {
+  position: sticky;
+  bottom: 0;
+  z-index: 25;
+  padding-top: 8px;
 }
 
 /* ================= Minimal Floating Top Bar ================= */
@@ -211,9 +226,142 @@ html, body {
   text-align: center;
   flex-shrink: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
-  gap: clamp(6px, 1dvh, 10px);
+  justify-content: center;
+  gap: 8px 14px;
+  position: relative;
+  z-index: 30;
+}
+
+.stage-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  position: relative;
+}
+
+.stage-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  background: rgba(255, 253, 249, 0.80);
+  box-shadow: 0 3px 12px rgba(42, 31, 20, 0.06), inset 0 1px 0 #fff;
+  color: var(--ink-1);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.stage-pill-btn:hover {
+  background: #FFFFFF;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(42, 31, 20, 0.10);
+}
+
+.stage-pill-btn:active {
+  transform: scale(0.95);
+}
+
+.add-dish-wrap {
+  position: relative;
+}
+
+.quick-add-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 244px;
+  padding: 10px;
+  border-radius: 20px;
+  background: rgba(255, 253, 250, 0.96);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 20px 48px rgba(24, 16, 10, 0.18), 0 2px 8px rgba(24, 16, 10, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: popIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.quick-add-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(45, 34, 24, 0.065);
+}
+
+.qa-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 5px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.qa-seg-btn.active {
+  background: #FFFFFF;
+  color: var(--ink-1);
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(28, 22, 16, 0.08);
+}
+
+.quick-add-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.qa-chip {
+  border: 1px solid rgba(45, 34, 24, 0.08);
+  background: #F7F2EA;
+  color: var(--ink-1);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.qa-chip:hover {
+  background: #EFE7DB;
+}
+
+.qa-chip:active {
+  transform: scale(0.96);
+}
+
+.qa-chip-full {
+  grid-column: 1 / -1;
+  background: var(--obsidian);
+  border-color: var(--obsidian);
+  color: #FFFBF6;
+}
+
+.qa-chip-full:hover {
+  background: #2C2724;
 }
 
 /* Prominent Apple Glass Segmented Mode Switch (Full Day vs Single Meal) */
@@ -321,64 +469,144 @@ html, body {
   grid-template-columns: repeat(4, minmax(0, min(295px, 37dvh)));
 }
 
-.plate-gallery.count-many {
-  grid-template-columns: repeat(3, minmax(0, min(252px, 26.5dvh)));
-  gap: clamp(10px, 1.3vw, 18px);
+/* ================= Multi-Dish Feast Symmetrical Wide Big-Card Layouts (5 / 6 / 7 / 8 / 9+) ================= */
+.plate-gallery.feast-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: stretch;
+  gap: clamp(10px, 1.4vw, 18px);
+  width: 100%;
+  max-width: 1220px;
+  margin: 0 auto;
 }
 
-/* ================= Full-Day Big-Card Apple Gallery (Zero Scroll, Big Square Photos!) ================= */
+/* 5 dishes (3+2 centered!) & 6 dishes (3+3 symmetrical!) — fills full tablet width, fits in 1 screen! */
+.plate-gallery.feast-5 .glass-card,
+.plate-gallery.feast-6 .glass-card {
+  flex: 0 0 calc((100% - 2 * clamp(10px, 1.4vw, 18px)) / 3);
+  max-width: 392px;
+  padding: clamp(7px, 1dvh, 11px);
+  gap: clamp(6px, 0.85dvh, 9px);
+  border-radius: clamp(18px, 2.2dvh, 24px);
+}
+
+/* 7 dishes (4+3 centered!), 8 dishes (4+4!), 9+ mega feast (4-col scrollable!) */
+.plate-gallery.feast-7,
+.plate-gallery.feast-8,
+.plate-gallery.feast-more {
+  gap: clamp(8px, 1.15vw, 14px);
+  max-width: 1260px;
+}
+
+.plate-gallery.feast-7 .glass-card,
+.plate-gallery.feast-8 .glass-card,
+.plate-gallery.feast-more .glass-card {
+  flex: 0 0 calc((100% - 3 * clamp(8px, 1.15vw, 14px)) / 4);
+  max-width: 304px;
+  padding: clamp(6px, 0.9dvh, 10px);
+  gap: clamp(5px, 0.75dvh, 8px);
+  border-radius: clamp(16px, 2dvh, 22px);
+}
+
+/* Wide Cream Gallery Stage inside Feast & Full-Day cards:
+   Stretches full card width with ZERO side margins AND preserves 100% intact circular plate rims via object-fit:contain! */
+.plate-gallery.feast-gallery .plate-frame {
+  width: 100%;
+  aspect-ratio: auto;
+  height: clamp(134px, 22dvh, 218px);
+  background: #F6F0E6;
+  border-radius: clamp(12px, 1.5dvh, 17px);
+}
+
+.plate-gallery.feast-7 .plate-frame,
+.plate-gallery.feast-8 .plate-frame {
+  height: clamp(124px, 20.5dvh, 198px);
+}
+
+.plate-gallery.feast-more .plate-frame {
+  height: clamp(148px, 22dvh, 210px);
+}
+
+.plate-gallery.feast-gallery .plate-img,
+.plate-gallery.day-gallery .plate-img {
+  object-fit: contain;
+}
+
+.plate-gallery.feast-gallery .card-sub {
+  display: none;
+}
+
+.plate-gallery.feast-gallery .card-dish-name {
+  font-size: clamp(14.5px, 2dvh, 18px);
+  text-align: center;
+}
+
+.plate-gallery.feast-gallery .glass-mini-btn {
+  padding: clamp(5px, 0.7dvh, 7px) 4px;
+  font-size: 11px;
+  border-radius: 9px;
+}
+
+/* ================= Full-Day Full-Width Big-Card Apple Gallery (Zero Empty Margins, Zero Scroll!) ================= */
 .plate-gallery.day-gallery {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
-  gap: clamp(8px, 1.2dvh, 14px);
+  gap: clamp(9px, 1.3dvh, 15px);
   width: 100%;
+  max-width: 1220px;
   margin: 0 auto;
 }
 
 .day-meal-band {
   display: flex;
   align-items: stretch;
-  justify-content: center;
-  gap: clamp(9px, 1.2vw, 15px);
-  width: fit-content;
-  max-width: 100%;
+  gap: clamp(10px, 1.3vw, 16px);
+  width: 100%;
+  border-radius: 24px;
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.day-meal-band.is-drop-hover {
+  background: rgba(200, 75, 49, 0.06);
+  box-shadow: inset 0 0 0 2px rgba(200, 75, 49, 0.24);
 }
 
 /* Left Apple Glass Vertical Rail on Landscape/Desktop (saves 60px vertical height -> bigger photos!) */
 .day-band-rail {
-  width: 52px;
+  width: 54px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 8px 4px;
+  padding: 10px 4px;
   border-radius: 20px;
-  background: rgba(255, 253, 249, 0.78);
+  background: rgba(255, 253, 249, 0.80);
   border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow: 0 8px 20px rgba(34, 24, 14, 0.06);
   text-align: center;
 }
 
 .day-meal-band.tone-lunch .day-band-rail {
-  background: linear-gradient(180deg, rgba(255, 246, 229, 0.90) 0%, rgba(255, 253, 249, 0.76) 100%);
+  background: linear-gradient(180deg, rgba(255, 246, 229, 0.92) 0%, rgba(255, 253, 249, 0.78) 100%);
 }
 
 .day-meal-band.tone-dinner .day-band-rail {
-  background: linear-gradient(180deg, rgba(238, 243, 253, 0.88) 0%, rgba(255, 253, 249, 0.76) 100%);
+  background: linear-gradient(180deg, rgba(238, 243, 253, 0.90) 0%, rgba(255, 253, 249, 0.78) 100%);
 }
 
 .day-rail-icon {
-  font-size: 16px;
+  font-size: 17px;
   line-height: 1;
 }
 
 .day-rail-title {
   font-family: var(--font-serif);
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 700;
   writing-mode: vertical-rl;
   letter-spacing: 0.24em;
@@ -393,41 +621,51 @@ html, body {
 }
 
 .day-band-cards {
+  flex: 1 1 auto;
+  min-width: 0;
   display: grid;
-  grid-template-columns: repeat(3, min(252px, 26.5dvh, calc((100vw - 130px) / 3)));
-  gap: clamp(9px, 1.3vw, 18px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 1.4vw, 18px);
   align-items: stretch;
 }
 
+.day-band-cards.cols-1 {
+  grid-template-columns: minmax(0, 420px);
+  justify-content: center;
+}
+
 .day-band-cards.cols-2 {
-  grid-template-columns: repeat(2, min(262px, 27.5dvh, calc((100vw - 120px) / 2)));
+  grid-template-columns: repeat(2, minmax(0, 440px));
+  justify-content: center;
 }
 
 .day-band-cards.cols-4 {
-  grid-template-columns: repeat(4, min(226px, 25.5dvh, calc((100vw - 140px) / 4)));
-  gap: clamp(7px, 1vw, 13px);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(8px, 1.1vw, 14px);
 }
 
-/* Keep the SAME gorgeous vertical big-card aesthetic as single-meal mode! */
+/* Full-width Apple big cards matching single-meal luxury feel! */
 .plate-gallery.day-gallery .glass-card {
   flex-direction: column;
-  padding: clamp(6px, 0.95dvh, 10px);
-  gap: clamp(5px, 0.75dvh, 8px);
-  border-radius: clamp(16px, 2dvh, 22px);
+  padding: clamp(7px, 1dvh, 11px);
+  gap: clamp(6px, 0.8dvh, 9px);
+  border-radius: clamp(18px, 2.2dvh, 24px);
 }
 
 .plate-gallery.day-gallery .plate-frame {
   width: 100%;
-  aspect-ratio: 1 / 1;
-  border-radius: clamp(11px, 1.4dvh, 16px);
+  aspect-ratio: auto;
+  height: clamp(132px, 21.5dvh, 212px);
+  background: #F6F0E6;
+  border-radius: clamp(12px, 1.5dvh, 17px);
 }
 
 .plate-gallery.day-gallery .card-meta-wrap {
-  gap: clamp(4px, 0.6dvh, 7px);
+  gap: clamp(4px, 0.65dvh, 8px);
 }
 
 .plate-gallery.day-gallery .card-body {
-  padding: 0 2px;
+  padding: 0 3px;
 }
 
 .plate-gallery.day-gallery .card-sub {
@@ -435,33 +673,34 @@ html, body {
 }
 
 .plate-gallery.day-gallery .card-dish-name {
-  font-size: clamp(13.5px, 1.9dvh, 17px);
+  font-size: clamp(15px, 2.1dvh, 18.5px);
   text-align: center;
 }
 
 .plate-gallery.day-gallery .float-tag {
-  top: 6px;
-  left: 6px;
+  top: 7px;
+  left: 7px;
+  font-size: 10px;
+  padding: 2px 8px;
+}
+
+.plate-gallery.day-gallery .float-lock-pill {
+  top: 7px;
+  left: auto;
+  right: 34px;
   font-size: 9.5px;
   padding: 2px 7px;
 }
 
-.plate-gallery.day-gallery .float-lock-pill {
-  top: 6px;
-  right: 6px;
-  font-size: 9.5px;
-  padding: 2px 6px;
-}
-
 .plate-gallery.day-gallery .card-controls {
-  gap: 4px;
+  gap: 5px;
 }
 
 .plate-gallery.day-gallery .glass-mini-btn {
-  padding: clamp(4px, 0.55dvh, 6px) 2px;
-  font-size: 10.5px;
-  gap: 2px;
-  border-radius: 9px;
+  padding: clamp(5px, 0.65dvh, 7px) 4px;
+  font-size: 11.5px;
+  gap: 3px;
+  border-radius: 10px;
 }
 
 .stage-placeholder {
@@ -489,7 +728,73 @@ html, body {
   overflow: hidden;
   contain: layout style paint;
   will-change: transform, opacity;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, opacity 0.18s ease;
+}
+
+.viewport-shell:not(.allow-scroll) .glass-card {
+  touch-action: none;
+}
+
+.glass-card.is-drag-placeholder {
+  opacity: 0.30 !important;
+  border: 2px dashed rgba(200, 75, 49, 0.50) !important;
+  background: rgba(255, 249, 242, 0.45) !important;
+  box-shadow: none !important;
+  transform: scale(0.97);
+}
+
+.glass-card.is-drag-placeholder > * {
+  opacity: 0.18;
+}
+
+.drag-ghost-card {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 600;
+  margin: 0;
+  pointer-events: none;
+  cursor: grabbing;
+  box-shadow:
+    0 28px 66px -10px rgba(24, 16, 10, 0.28),
+    0 0 0 1.5px rgba(200, 75, 49, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  will-change: transform;
+  contain: layout style;
+}
+
+.card-remove-btn {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 4;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: rgba(28, 24, 21, 0.42);
+  color: #FFFBF6;
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.62;
+  transition: opacity 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.glass-card:hover .card-remove-btn,
+.card-remove-btn:hover {
+  opacity: 1;
+  background: rgba(200, 75, 49, 0.92);
+}
+
+.card-remove-btn:active {
+  transform: scale(0.9);
 }
 
 .glass-card:hover {
@@ -598,7 +903,7 @@ html, body {
 .float-lock-pill {
   position: absolute;
   top: 9px;
-  right: 9px;
+  right: 36px;
   z-index: 2;
   padding: 3px 9px;
   border-radius: 999px;
@@ -1426,18 +1731,18 @@ html, body {
     gap: clamp(10px, 1.5vw, 18px);
   }
   .plate-gallery.day-gallery {
-    gap: clamp(7px, 1.1dvh, 12px);
+    gap: clamp(8px, 1.2dvh, 12px);
   }
-  .day-band-cards {
-    grid-template-columns: repeat(3, min(244px, 26.8dvh, calc((100vw - 120px) / 3)));
-    gap: clamp(10px, 1.5vw, 18px);
+  .plate-gallery.day-gallery .plate-frame {
+    height: clamp(128px, 21.8dvh, 196px);
   }
-  .day-band-cards.cols-2 {
-    grid-template-columns: repeat(2, min(256px, 28dvh, calc((100vw - 120px) / 2)));
+  .plate-gallery.feast-5 .plate-frame,
+  .plate-gallery.feast-6 .plate-frame {
+    height: clamp(134px, 22.8dvh, 206px);
   }
-  .day-band-cards.cols-4 {
-    grid-template-columns: repeat(4, min(214px, 25dvh, calc((100vw - 130px) / 4)));
-    gap: clamp(8px, 1.1vw, 14px);
+  .plate-gallery.feast-7 .plate-frame,
+  .plate-gallery.feast-8 .plate-frame {
+    height: clamp(122px, 20.8dvh, 188px);
   }
   .glass-card {
     padding: clamp(9px, 1.4dvh, 13px);
@@ -1483,15 +1788,16 @@ html, body {
     width: min(300px, 26dvh);
     justify-self: center;
   }
-  /* Full-day lunch + dinner big-card rows on portrait tablet -> crisp 3-col per section, ZERO scroll! */
+  /* Full-day lunch + dinner big-card rows on portrait tablet -> crisp full-width 3-col per section! */
   .day-meal-band {
     flex-direction: column;
-    align-items: center;
+    align-items: stretch;
     width: 100%;
     gap: 6px;
   }
   .day-band-rail {
-    width: auto;
+    width: fit-content;
+    align-self: center;
     flex-direction: row;
     padding: 4px 14px;
     border-radius: 999px;
@@ -1506,15 +1812,30 @@ html, body {
     font-size: 11.5px;
   }
   .day-band-cards {
-    grid-template-columns: repeat(3, min(230px, 23dvh, calc((100vw - 64px) / 3)));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
   }
   .day-band-cards.cols-2 {
-    grid-template-columns: repeat(2, min(248px, 24dvh, calc((100vw - 56px) / 2)));
+    grid-template-columns: repeat(2, minmax(0, 290px));
+    justify-content: center;
   }
   .day-band-cards.cols-4 {
-    grid-template-columns: repeat(4, min(176px, 21dvh, calc((100vw - 64px) / 4)));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
+  }
+  .plate-gallery.day-gallery .plate-frame {
+    height: clamp(146px, 20.5dvh, 215px);
+  }
+  .plate-gallery.feast-5 .glass-card,
+  .plate-gallery.feast-6 .glass-card,
+  .plate-gallery.feast-7 .glass-card,
+  .plate-gallery.feast-8 .glass-card,
+  .plate-gallery.feast-more .glass-card {
+    flex: 0 0 calc((100% - 20px) / 3);
+    max-width: 280px;
+  }
+  .plate-gallery.feast-gallery .plate-frame {
+    height: clamp(148px, 21dvh, 220px);
   }
   .liquid-dock {
     border-radius: 24px;
@@ -1603,6 +1924,47 @@ html, body {
     width: clamp(68px, 10.8dvh, 88px);
     height: clamp(68px, 10.8dvh, 88px);
   }
+  /* Mobile portrait feast 5-6 -> 3-col big-photo cards; 7+ -> clean 2-col scrollable big cards */
+  .plate-gallery.feast-gallery {
+    gap: 7px;
+  }
+  .plate-gallery.feast-5 .glass-card,
+  .plate-gallery.feast-6 .glass-card {
+    flex: 0 0 calc((100% - 14px) / 3);
+    flex-direction: column;
+    align-items: stretch;
+    padding: 5px;
+    gap: 5px;
+    border-radius: 14px;
+  }
+  .plate-gallery.feast-7 .glass-card,
+  .plate-gallery.feast-8 .glass-card,
+  .plate-gallery.feast-more .glass-card {
+    flex: 0 0 calc((100% - 8px) / 2);
+    flex-direction: column;
+    align-items: stretch;
+    padding: 7px;
+    gap: 6px;
+    border-radius: 16px;
+  }
+  .plate-gallery.feast-gallery .plate-frame {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    border-radius: 11px;
+  }
+  .plate-gallery.feast-5 .glass-mini-btn .btn-txt,
+  .plate-gallery.feast-6 .glass-mini-btn .btn-txt {
+    display: none;
+  }
+  .plate-gallery.feast-5 .float-tag,
+  .plate-gallery.feast-6 .float-tag {
+    display: none;
+  }
+  .plate-gallery.feast-5 .card-dish-name,
+  .plate-gallery.feast-6 .card-dish-name {
+    font-size: 12px;
+  }
   /* Mobile portrait full-day -> 3-column vertical big-photo cards under ☀️午餐 / 🌙晚餐, ZERO scroll! */
   .plate-gallery.day-gallery {
     gap: 7px;
@@ -1670,6 +2032,28 @@ html, body {
   }
   .plate-gallery.day-gallery .glass-mini-btn .btn-txt {
     display: none;
+  }
+  .card-remove-btn {
+    width: 20px;
+    height: 20px;
+    top: 4px;
+    right: 4px;
+    font-size: 10px;
+  }
+  .float-lock-pill {
+    right: 28px;
+  }
+  .stage-pill-btn {
+    padding: 5px 10px;
+    font-size: 11.5px;
+  }
+  .quick-add-popover {
+    position: fixed;
+    top: 126px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    animation: none;
   }
   .picker-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

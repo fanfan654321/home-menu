@@ -26,10 +26,10 @@
           label: '本餐 · 2荤 1素 1汤',
           slots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
         },
-        '3m1v': {
-          btn: '3荤1素',
-          label: '本餐 · 3荤 1素',
-          slots: [{ group: '荤菜', count: 3 }, { group: '素菜', count: 1 }],
+        feast6: {
+          btn: '🎉大餐',
+          label: '本餐大餐 · 3荤 2素 1汤',
+          slots: [{ group: '大荤', count: 2 }, { group: '小荤', count: 1 }, { group: '素菜', count: 2 }, { group: '汤羹', count: 1 }],
         },
       },
     },
@@ -55,17 +55,17 @@
           lunchSlots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
           dinnerSlots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
         },
-        '4m2v1s': {
-          btn: '4荤2素1汤',
-          label: '全天 · 午2荤1素 + 晚2荤1素1汤',
-          lunchSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }],
-          dinnerSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
-        },
         '3m2v': {
           btn: '3荤2素',
           label: '全天 · 午2荤1素 + 晚1荤1素',
           lunchSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }],
           dinnerSlots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }],
+        },
+        dayfeast: {
+          btn: '🎉全天大餐',
+          label: '全天大餐 · 午2荤1素1汤 + 晚2荤1素1汤',
+          lunchSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
+          dinnerSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
         },
       },
     },
@@ -89,9 +89,11 @@
     menusByMode: { meal: [], day: [] },
     cookedByMode: { meal: false, day: false },
     isRolling: false,
-    pickerTargetIdx: null,
+    pickerTargetIdx: null, // number for replace, 'append' for quick-add pick
     pickerCat: '全部',
     pickerQuery: '',
+    quickAddMeal: 'dinner',
+    suppressClickUntil: 0,
     lastPosterBlob: null,
     lastPosterDataUrl: '',
   };
@@ -320,6 +322,15 @@
     $('combo-label').textContent = getComboLabel();
     setCookedUi(state.cookedByMode[state.mode]);
     renderActiveFilterChips();
+
+    // Show "⇅ 午晚对调" button ONLY in full-day mode when both meals exist
+    const swapBtn = $('btn-swap-meals');
+    if (swapBtn) {
+      const list = curMenu();
+      const hasLunch = list.some((x) => x.mealPart !== 'dinner');
+      const hasDinner = list.some((x) => x.mealPart === 'dinner');
+      swapBtn.classList.toggle('hidden', state.mode !== 'day' || !hasLunch || !hasDinner);
+    }
   }
 
   function renderNotices(notices) {
@@ -343,21 +354,27 @@
     return data;
   }
 
-  function buildCardHtml(entry, idx) {
+  function buildCardHtml(entry, idx, totalCount = curMenu().length) {
     const d = entry.dish;
     const src = coverSrc(d);
     const hearty = isHeartyDish(d);
     const rel = formatRelativeDate(d.lastCookedAt);
+    const canRemove = totalCount > 1;
     return `
-      <button type="button" class="plate-frame" data-action="detail" data-idx="${idx}" aria-label="查看${escapeHtml(d.name)}详情">
+      <div class="plate-frame" data-action="detail" data-idx="${idx}" role="button" tabindex="0" aria-label="查看${escapeHtml(d.name)}详情">
         ${
           src
-            ? `<img class="plate-img" src="${src}" alt="${escapeHtml(d.name)}" decoding="async" />`
+            ? `<img class="plate-img" src="${src}" alt="${escapeHtml(d.name)}" decoding="async" draggable="false" />`
             : `<div class="plate-fallback">${escapeHtml(d.name.slice(0, 2))}</div>`
         }
         <span class="float-tag tag-${escapeHtml(d.category)}">${escapeHtml(d.category)}${hearty ? ' · 硬菜' : ''}</span>
         ${entry.locked ? '<span class="float-lock-pill">已锁</span>' : ''}
-      </button>
+        ${
+          canRemove
+            ? `<button type="button" class="card-remove-btn" data-action="remove" data-idx="${idx}" aria-label="移除${escapeHtml(d.name)}" title="去掉这道菜">✕</button>`
+            : ''
+        }
+      </div>
 
       <div class="card-meta-wrap">
         <div class="card-body">
@@ -404,41 +421,102 @@
     return parts.join(' ');
   }
 
-  function renderMenuStage({ animateIndices = null } = {}) {
-    const stage = $('menu-stage');
+  function updateScrollAllowance() {
     const shell = $('viewport-shell');
+    const items = curMenu();
+    const len = items.length;
+    const isDayGrouped = state.mode === 'day' && items.some((x) => x.mealPart === 'lunch' || x.mealPart === 'dinner');
+    const vw = window.innerWidth;
+    let needsScroll = false;
+    if (isDayGrouped) {
+      const lunchCount = items.filter((x) => x.mealPart !== 'dinner').length;
+      const dinnerCount = items.filter((x) => x.mealPart === 'dinner').length;
+      if (vw <= 640) needsScroll = lunchCount > 3 || dinnerCount > 3 || len > 6;
+      else needsScroll = lunchCount > 4 || dinnerCount > 4 || len > 8;
+    } else {
+      if (vw <= 640) needsScroll = len > 6;
+      else if (vw <= 960) needsScroll = len > 6;
+      else needsScroll = len > 8;
+    }
+    shell.classList.toggle('allow-scroll', needsScroll);
+  }
+
+  function captureCardRects() {
+    const map = new Map();
+    document.querySelectorAll('#menu-stage .glass-card[data-dish-id]').forEach((el) => {
+      map.set(el.dataset.dishId, el.getBoundingClientRect());
+    });
+    return map;
+  }
+
+  function playFlip(beforeRects, { duration = 280, stagger = 0, skipDishId = null } = {}) {
+    if (!beforeRects || !beforeRects.size) return;
+    const cards = [...document.querySelectorAll('#menu-stage .glass-card[data-dish-id]')];
+    const moving = [];
+    cards.forEach((el, i) => {
+      const id = el.dataset.dishId;
+      if (skipDishId && String(skipDishId) === id) return;
+      const before = beforeRects.get(id);
+      if (!before) return;
+      const after = el.getBoundingClientRect();
+      const dx = before.left - after.left;
+      const dy = before.top - after.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      el.style.transition = 'none';
+      el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+      moving.push({ el, delay: i * stagger });
+    });
+    if (!moving.length) return;
+    // Force single layout flush
+    void document.body.offsetHeight;
+    moving.forEach(({ el, delay }) => {
+      el.style.transition = `transform ${duration}ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms`;
+      el.style.transform = 'translate3d(0, 0, 0)';
+      const clear = () => {
+        el.style.transition = '';
+        el.style.transform = '';
+      };
+      el.addEventListener('transitionend', clear, { once: true });
+      setTimeout(clear, duration + delay + 80);
+    });
+  }
+
+  function renderMenuStage({ animateIndices = null, dragPlaceholderId = null } = {}) {
+    const stage = $('menu-stage');
     const items = curMenu();
 
     if (!items.length) {
       stage.className = 'plate-gallery';
-      shell.classList.remove('allow-scroll');
+      updateScrollAllowance();
       stage.innerHTML = '<div class="stage-placeholder">菜谱库暂时还没有菜品，去右上角「后台」录入吧。</div>';
       return;
     }
 
     const len = items.length;
     const isDayGrouped = state.mode === 'day' && items.some((x) => x.mealPart === 'lunch' || x.mealPart === 'dinner');
-    shell.classList.toggle('allow-scroll', len > 7);
+    updateScrollAllowance();
 
     if (isDayGrouped) {
       stage.className = 'plate-gallery day-gallery';
       const lunchPairs = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart !== 'dinner');
       const dinnerPairs = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart === 'dinner');
 
-      const buildBand = (icon, title, tone, pairs) => {
+      const buildBand = (icon, title, tone, mealKey, pairs) => {
         if (!pairs.length) return '';
-        const colCls = pairs.length <= 2 ? 'cols-2' : pairs.length >= 4 ? 'cols-4' : 'cols-3';
+        const colCls =
+          pairs.length === 1 ? 'cols-1' : pairs.length === 2 ? 'cols-2' : pairs.length >= 4 ? 'cols-4' : 'cols-3';
         const summary = summarizePart(pairs.map((p) => p.entry));
         const cardsHtml = pairs
           .map(({ entry, idx }) => {
             const shouldAnim = animateIndices ? animateIndices.includes(idx) : false;
             const animCls = shouldAnim && !entry.locked ? ' roll-in' : '';
+            const phCls = dragPlaceholderId && String(entry.dish.id) === String(dragPlaceholderId) ? ' is-drag-placeholder' : '';
             const delay = shouldAnim && !entry.locked ? ` style="animation-delay:${idx * 34}ms"` : '';
-            return `<article class="glass-card${entry.locked ? ' is-locked' : ''}${animCls}" data-idx="${idx}"${delay}>${buildCardHtml(entry, idx)}</article>`;
+            return `<article class="glass-card${entry.locked ? ' is-locked' : ''}${animCls}${phCls}" data-idx="${idx}" data-dish-id="${entry.dish.id}"${delay}>${buildCardHtml(entry, idx, len)}</article>`;
           })
           .join('');
         return `
-          <div class="day-meal-band tone-${tone}">
+          <div class="day-meal-band tone-${tone}" data-meal-part="${mealKey}">
             <div class="day-band-rail">
               <span class="day-rail-icon" aria-hidden="true">${icon}</span>
               <span class="day-rail-title">${title}</span>
@@ -449,12 +527,36 @@
         `;
       };
 
-      stage.innerHTML = buildBand('☀️', '午餐', 'lunch', lunchPairs) + buildBand('🌙', '晚餐', 'dinner', dinnerPairs);
+      stage.innerHTML =
+        buildBand('☀️', '午餐', 'lunch', 'lunch', lunchPairs) +
+        buildBand('🌙', '晚餐', 'dinner', 'dinner', dinnerPairs);
+
+      const swapBtn = $('btn-swap-meals');
+      if (swapBtn) swapBtn.classList.toggle('hidden', !lunchPairs.length || !dinnerPairs.length);
       return;
     }
 
+    const swapBtn = $('btn-swap-meals');
+    if (swapBtn) swapBtn.classList.add('hidden');
+
     const countClass =
-      len === 1 ? 'count-1' : len === 2 ? 'count-2' : len === 3 ? 'count-3' : len === 4 ? 'count-4' : 'count-many';
+      len === 1
+        ? 'count-1'
+        : len === 2
+        ? 'count-2'
+        : len === 3
+        ? 'count-3'
+        : len === 4
+        ? 'count-4'
+        : len === 5
+        ? 'feast-gallery feast-5'
+        : len === 6
+        ? 'feast-gallery feast-6'
+        : len === 7
+        ? 'feast-gallery feast-7'
+        : len === 8
+        ? 'feast-gallery feast-8'
+        : 'feast-gallery feast-more';
     stage.className = `plate-gallery ${countClass}`;
 
     const existingCards = stage.querySelectorAll(':scope > .glass-card');
@@ -463,17 +565,20 @@
 
     items.forEach((entry, idx) => {
       const shouldAnim = animateIndices ? animateIndices.includes(idx) : false;
+      const isPh = dragPlaceholderId && String(entry.dish.id) === String(dragPlaceholderId);
       let card;
       if (canReuse) {
         card = existingCards[idx];
-        card.className = 'glass-card' + (entry.locked ? ' is-locked' : '');
+        card.className = 'glass-card' + (entry.locked ? ' is-locked' : '') + (isPh ? ' is-drag-placeholder' : '');
         card.dataset.idx = String(idx);
-        card.innerHTML = buildCardHtml(entry, idx);
+        card.dataset.dishId = String(entry.dish.id);
+        card.innerHTML = buildCardHtml(entry, idx, len);
       } else {
         card = document.createElement('article');
-        card.className = 'glass-card' + (entry.locked ? ' is-locked' : '');
+        card.className = 'glass-card' + (entry.locked ? ' is-locked' : '') + (isPh ? ' is-drag-placeholder' : '');
         card.dataset.idx = String(idx);
-        card.innerHTML = buildCardHtml(entry, idx);
+        card.dataset.dishId = String(entry.dish.id);
+        card.innerHTML = buildCardHtml(entry, idx, len);
         stage.appendChild(card);
       }
 
@@ -537,6 +642,11 @@
         reqSlots.push({ group: slot.group, count: 1 });
       }
     });
+    if (preserveLocked && openIndices.length === 0 && filled.length === plan.length) {
+      state.isRolling = false;
+      showToast('当前菜品已全部锁定，先解锁想换的菜吧');
+      return;
+    }
     const excludeIds = filled.filter(Boolean).map((x) => x.dish.id);
 
     const unlockedEls = withAnim
@@ -669,22 +779,356 @@
     }
   }
 
-  // ================= Visual Self-Picker Modal (Hand-Pick & Auto-Lock) =================
+  // ================= Sync Custom Counts, Quick Add (+1), Remove (×), & Swap Meals =================
+  function syncCustomCountsFromMenu() {
+    const counts = { 大荤: 0, 小荤: 0, 素菜: 0, 汤羹: 0, 凉菜: 0, 主食: 0 };
+    for (const entry of curMenu()) {
+      const cat = entry.dish.category;
+      if (Object.prototype.hasOwnProperty.call(counts, cat)) counts[cat]++;
+      else counts['小荤']++;
+    }
+    curSet().customCounts = counts;
+    curSet().preset = 'custom';
+    syncUiState();
+  }
+
+  function closeQuickAddPopover() {
+    const pop = $('quick-add-popover');
+    const btn = $('btn-quick-add');
+    if (pop) pop.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleQuickAddPopover() {
+    const pop = $('quick-add-popover');
+    const btn = $('btn-quick-add');
+    const isHidden = pop.classList.contains('hidden');
+    if (!isHidden) {
+      closeQuickAddPopover();
+      return;
+    }
+    // Auto-default target meal to whichever meal has fewer dishes in Full-Day mode
+    const seg = $('quick-add-meal-seg');
+    if (state.mode === 'day') {
+      const lunchN = curMenu().filter((x) => x.mealPart !== 'dinner').length;
+      const dinnerN = curMenu().filter((x) => x.mealPart === 'dinner').length;
+      state.quickAddMeal = lunchCountLess(lunchN, dinnerN) ? 'lunch' : 'dinner';
+      seg.classList.remove('hidden');
+      seg.querySelectorAll('.qa-seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.targetMeal === state.quickAddMeal);
+      });
+    } else {
+      seg.classList.add('hidden');
+    }
+    pop.classList.remove('hidden');
+    btn.setAttribute('aria-expanded', 'true');
+  }
+
+  function lunchCountLess(lunchN, dinnerN) {
+    return lunchN < dinnerN;
+  }
+
+  async function quickAddDish(group) {
+    closeQuickAddPopover();
+    if (state.isRolling) return;
+    const list = curMenu();
+    if (list.length >= 16) {
+      showToast('桌子上已经很丰盛啦（最多 16 道）');
+      return;
+    }
+    if (group === '__pick__') {
+      openDishPicker('append');
+      return;
+    }
+
+    state.isRolling = true;
+    try {
+      const excludeIds = list.map((x) => x.dish.id);
+      const res = await api('/api/public/random', {
+        method: 'POST',
+        body: JSON.stringify({
+          slots: [{ group, count: 1 }],
+          avoidDays: state.avoidDays,
+          effort: state.effort,
+          excludeIds,
+        }),
+      });
+      if (!res.items || !res.items[0]) {
+        showToast('菜库里没有更多不重样的菜啦');
+        return;
+      }
+      const nextDish = res.items[0].dish;
+      await preDecodeUrl(coverSrc(nextDish));
+      const beforeRects = captureCardRects();
+      const targetMeal = state.mode === 'day' ? state.quickAddMeal : null;
+      const newEntry = {
+        slotGroup: res.items[0].slotGroup || nextDish.category,
+        dish: nextDish,
+        mealPart: targetMeal,
+        locked: false,
+      };
+      let insertIdx = list.length;
+      if (targetMeal === 'lunch') {
+        const firstDinner = list.findIndex((x) => x.mealPart === 'dinner');
+        insertIdx = firstDinner >= 0 ? firstDinner : list.length;
+      }
+      list.splice(insertIdx, 0, newEntry);
+      setCookedUi(false);
+      syncCustomCountsFromMenu();
+      renderMenuStage({ animateIndices: [insertIdx] });
+      playFlip(beforeRects, { duration: 280 });
+      saveSession();
+      const mealTag = targetMeal === 'lunch' ? '午餐' : targetMeal === 'dinner' ? '晚餐' : '本桌';
+      showToast(`已为${mealTag}加一道「${nextDish.name}」`);
+    } catch (err) {
+      showToast(err.message || '加菜失败');
+    } finally {
+      state.isRolling = false;
+    }
+  }
+
+  function removeDishAt(idx) {
+    const list = curMenu();
+    if (list.length <= 1 || !list[idx]) {
+      showToast('至少保留一道菜哦');
+      return;
+    }
+    const target = list[idx];
+    if (state.mode === 'day') {
+      const sameMealCount = list.filter((x) => x.mealPart === target.mealPart).length;
+      if (sameMealCount <= 1) {
+        showToast(`${target.mealPart === 'dinner' ? '晚餐' : '午餐'}至少保留一道菜哦`);
+        return;
+      }
+    }
+    const beforeRects = captureCardRects();
+    list.splice(idx, 1);
+    setCookedUi(false);
+    syncCustomCountsFromMenu();
+    renderMenuStage();
+    playFlip(beforeRects, { duration: 280 });
+    saveSession();
+    showToast(`已移除「${target.dish.name}」`);
+  }
+
+  function swapLunchAndDinner() {
+    if (state.mode !== 'day' || state.isRolling) return;
+    const list = curMenu();
+    const lunch = list.filter((x) => x.mealPart !== 'dinner');
+    const dinner = list.filter((x) => x.mealPart === 'dinner');
+    if (!lunch.length || !dinner.length) return;
+
+    const beforeRects = captureCardRects();
+    const swapped = [
+      ...dinner.map((e) => ({ ...e, mealPart: 'lunch' })),
+      ...lunch.map((e) => ({ ...e, mealPart: 'dinner' })),
+    ];
+    setCurMenu(swapped);
+    renderMenuStage();
+    playFlip(beforeRects, { duration: 480, stagger: 26 });
+    saveSession();
+    showToast('已将午餐与晚餐整排对调 ⇅');
+  }
+
+  // ================= Touch + Mouse Pointer Drag-to-Swap with Live 120fps FLIP 让位! =================
+  function setupDragReorder() {
+    const stage = $('menu-stage');
+    let drag = null;
+
+    function clearHoverBands() {
+      stage.querySelectorAll('.day-meal-band.is-drop-hover').forEach((b) => b.classList.remove('is-drop-hover'));
+    }
+
+    function onPointerMove(e) {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+
+      if (!drag.active) {
+        if (Math.hypot(dx, dy) < 11) return;
+        drag.active = true;
+        state.suppressClickUntil = Date.now() + 450;
+
+        // Build GPU-accelerated lifted ghost clone
+        const rect = drag.originRect;
+        const ghost = drag.originCard.cloneNode(true);
+        ghost.classList.remove('roll-in', 'roll-out', 'is-drag-placeholder');
+        ghost.classList.add('drag-ghost-card');
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.height = `${rect.height}px`;
+        ghost.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0) scale(1.04)`;
+        document.body.appendChild(ghost);
+        drag.ghost = ghost;
+        drag.originCard.classList.add('is-drag-placeholder');
+      }
+
+      if (e.cancelable) e.preventDefault();
+      drag.curX = e.clientX;
+      drag.curY = e.clientY;
+
+      if (!drag.rafId) {
+        drag.rafId = requestAnimationFrame(() => {
+          if (!drag || !drag.ghost) return;
+          drag.rafId = 0;
+          const x = drag.curX - drag.offsetX;
+          const y = drag.curY - drag.offsetY;
+          drag.ghost.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.045)`;
+        });
+      }
+
+      // Live hit-test for real-time FLIP 让位 (displacement)!
+      const now = performance.now();
+      if (now - drag.lastSwapAt < 130) return;
+
+      const hit = document.elementFromPoint(e.clientX, e.clientY);
+      const targetCard = hit ? hit.closest('#menu-stage .glass-card') : null;
+      clearHoverBands();
+
+      if (targetCard && targetCard.dataset.dishId !== String(drag.dishId)) {
+        const targetIdx = Number(targetCard.dataset.idx);
+        const list = curMenu();
+        if (!Number.isNaN(targetIdx) && list[targetIdx] && list[drag.curIdx]) {
+          const beforeRects = captureCardRects();
+          const a = list[drag.curIdx];
+          const b = list[targetIdx];
+          // Swap positions AND mealPart so cross-meal swap exchanges cleanly!
+          const mealA = a.mealPart;
+          const mealB = b.mealPart;
+          list[drag.curIdx] = { ...b, mealPart: mealA };
+          list[targetIdx] = { ...a, mealPart: mealB };
+          drag.curIdx = targetIdx;
+          drag.lastSwapAt = now;
+          renderMenuStage({ dragPlaceholderId: drag.dishId });
+          playFlip(beforeRects, { duration: 250, skipDishId: drag.dishId });
+        }
+        return;
+      }
+
+      // Highlight opposite meal band when hovering its empty area in Full-Day mode
+      const hoverBand = hit ? hit.closest('.day-meal-band') : null;
+      const list = curMenu();
+      const curEntry = list[drag.curIdx];
+      if (hoverBand && curEntry && hoverBand.dataset.mealPart && hoverBand.dataset.mealPart !== curEntry.mealPart) {
+        hoverBand.classList.add('is-drop-hover');
+        drag.pendingBandMove = hoverBand.dataset.mealPart;
+      } else {
+        drag.pendingBandMove = null;
+      }
+    }
+
+    function finishDrag(e) {
+      if (!drag || (e && e.pointerId !== drag.pointerId)) return;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+
+      const d = drag;
+      drag = null;
+      if (d.rafId) cancelAnimationFrame(d.rafId);
+      clearHoverBands();
+
+      if (!d.active) return;
+      state.suppressClickUntil = Date.now() + 350;
+
+      // If dropped over opposite meal band empty space, move card to that meal (if source keeps >=1)
+      if (d.pendingBandMove && state.mode === 'day') {
+        const list = curMenu();
+        const entry = list[d.curIdx];
+        if (entry && entry.mealPart !== d.pendingBandMove) {
+          const srcCount = list.filter((x) => x.mealPart === entry.mealPart).length;
+          if (srcCount > 1) {
+            const beforeRects = captureCardRects();
+            entry.mealPart = d.pendingBandMove;
+            // Keep lunch items grouped before dinner items
+            const lunch = list.filter((x) => x.mealPart !== 'dinner');
+            const dinner = list.filter((x) => x.mealPart === 'dinner');
+            setCurMenu([...lunch, ...dinner]);
+            renderMenuStage({ dragPlaceholderId: d.dishId });
+            playFlip(beforeRects, { duration: 260, skipDishId: d.dishId });
+          }
+        }
+      }
+
+      const placeholder = stage.querySelector(`.glass-card[data-dish-id="${d.dishId}"]`);
+      if (d.ghost && placeholder) {
+        const dest = placeholder.getBoundingClientRect();
+        d.ghost.style.transition = 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease';
+        d.ghost.style.transform = `translate3d(${dest.left}px, ${dest.top}px, 0) scale(1)`;
+        d.ghost.style.boxShadow = '0 12px 28px rgba(24, 16, 10, 0.14)';
+        const cleanup = () => {
+          if (d.ghost) d.ghost.remove();
+          const ph = stage.querySelector(`.glass-card[data-dish-id="${d.dishId}"]`);
+          if (ph) ph.classList.remove('is-drag-placeholder');
+        };
+        setTimeout(cleanup, 210);
+      } else {
+        if (d.ghost) d.ghost.remove();
+        if (placeholder) placeholder.classList.remove('is-drag-placeholder');
+      }
+
+      saveSession();
+    }
+
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (state.isRolling || curMenu().length <= 1) return;
+      // Ignore interactive micro-buttons so tap-to-lock/reroll/pick/remove stays instant
+      if (e.target.closest('button')) return;
+      const card = e.target.closest('#menu-stage .glass-card');
+      if (!card) return;
+      const idx = Number(card.dataset.idx);
+      const entry = curMenu()[idx];
+      if (!entry) return;
+
+      const rect = card.getBoundingClientRect();
+      drag = {
+        pointerId: e.pointerId,
+        originCard: card,
+        originRect: rect,
+        dishId: entry.dish.id,
+        curIdx: idx,
+        startX: e.clientX,
+        startY: e.clientY,
+        curX: e.clientX,
+        curY: e.clientY,
+        offsetX: e.clientX - rect.left,
+        offsetY: e.clientY - rect.top,
+        active: false,
+        ghost: null,
+        rafId: 0,
+        lastSwapAt: 0,
+        pendingBandMove: null,
+      };
+      window.addEventListener('pointermove', onPointerMove, { passive: false });
+      window.addEventListener('pointerup', finishDrag);
+      window.addEventListener('pointercancel', finishDrag);
+    });
+  }
+
+  // ================= Visual Self-Picker Modal (Hand-Pick Replace OR Append & Auto-Lock) =================
   function openDishPicker(idx) {
-    const entry = curMenu()[idx];
-    if (!entry) return;
     state.pickerTargetIdx = idx;
-    // Default filter to the slot's category if exact, or '全部' so all 46 dishes are 1 tap away
-    const slotG = entry.slotGroup || entry.dish.category;
-    state.pickerCat = ['大荤', '小荤', '素菜', '汤羹', '主食', '凉菜'].includes(slotG)
-      ? slotG
-      : slotG === '荤菜'
-      ? '荤菜'
-      : '全部';
     state.pickerQuery = '';
     $('picker-search').value = '';
-    const mealTag = entry.mealPart === 'lunch' ? '☀️ 午餐 · ' : entry.mealPart === 'dinner' ? '🌙 晚餐 · ' : '';
-    $('picker-sub').textContent = `替换「${mealTag}${entry.dish.name}」——选好后自动锁定，其余菜位可继续随机`;
+
+    if (idx === 'append') {
+      state.pickerCat = '全部';
+      const mealTag = state.mode === 'day' ? (state.quickAddMeal === 'lunch' ? '☀️ 午餐' : '🌙 晚餐') : '当前餐桌';
+      $('picker-title').textContent = `为${mealTag}再挑一道菜`;
+      $('picker-sub').textContent = '选好后会直接加到桌上并自动锁定';
+    } else {
+      const entry = curMenu()[idx];
+      if (!entry) return;
+      const slotG = entry.slotGroup || entry.dish.category;
+      state.pickerCat = ['大荤', '小荤', '素菜', '汤羹', '主食', '凉菜'].includes(slotG)
+        ? slotG
+        : slotG === '荤菜'
+        ? '荤菜'
+        : '全部';
+      const mealTag = entry.mealPart === 'lunch' ? '☀️ 午餐 · ' : entry.mealPart === 'dinner' ? '🌙 晚餐 · ' : '';
+      $('picker-title').textContent = '自己挑一道想吃的菜';
+      $('picker-sub').textContent = `替换「${mealTag}${entry.dish.name}」——选好后自动锁定，其余菜位可继续随机`;
+    }
     renderPickerContent();
     $('picker-modal').classList.remove('hidden');
   }
@@ -736,10 +1180,40 @@
   async function applyPickedDish(dishId) {
     const idx = state.pickerTargetIdx;
     const list = curMenu();
-    if (idx === null || !list[idx]) return;
     const chosen = state.dishes.find((d) => d.id === Number(dishId));
-    if (!chosen) return;
+    if (idx === null || !chosen) return;
 
+    if (idx === 'append') {
+      if (list.some((x) => x.dish.id === chosen.id)) {
+        showToast(`「${chosen.name}」已经在当前桌上了`);
+        return;
+      }
+      $('picker-modal').classList.add('hidden');
+      await preDecodeUrl(coverSrc(chosen));
+      const beforeRects = captureCardRects();
+      const targetMeal = state.mode === 'day' ? state.quickAddMeal : null;
+      const newEntry = {
+        slotGroup: chosen.category,
+        dish: chosen,
+        mealPart: targetMeal,
+        locked: true,
+      };
+      let insertIdx = list.length;
+      if (targetMeal === 'lunch') {
+        const firstDinner = list.findIndex((x) => x.mealPart === 'dinner');
+        insertIdx = firstDinner >= 0 ? firstDinner : list.length;
+      }
+      list.splice(insertIdx, 0, newEntry);
+      setCookedUi(false);
+      syncCustomCountsFromMenu();
+      renderMenuStage({ animateIndices: [insertIdx] });
+      playFlip(beforeRects, { duration: 280 });
+      saveSession();
+      showToast(`已加「${chosen.name}」并自动锁定`);
+      return;
+    }
+
+    if (!list[idx]) return;
     const alreadyIdx = list.findIndex((x, i) => i !== idx && x.dish.id === chosen.id);
     if (alreadyIdx >= 0) {
       showToast(`「${chosen.name}」已经在当前桌上了`);
@@ -749,7 +1223,7 @@
     $('picker-modal').classList.add('hidden');
     await preDecodeUrl(coverSrc(chosen));
     list[idx] = {
-      slotGroup: list[idx].slotGroup || chosen.category,
+      slotGroup: chosen.category,
       dish: chosen,
       mealPart: list[idx].mealPart || null,
       locked: true, // Auto-lock hand-picked dish!
@@ -902,10 +1376,12 @@
     let contentH = 0;
     let daySections = [];
     const useGrid = !hasMealParts && count >= 4;
+    const gridCols = count >= 5 ? 3 : 2;
+    const gridGap = gridCols === 3 ? 20 : 24;
     const rowH = 248;
     const rowGap = 22;
-    const gridCardW = (W - padX * 2 - 24) / 2;
-    const gridCardH = gridCardW + 108;
+    const gridCardW = (W - padX * 2 - gridGap * (gridCols - 1)) / gridCols;
+    const gridCardH = gridCardW + (gridCols === 3 ? 96 : 108);
 
     if (hasMealParts) {
       const lunch = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart !== 'dinner');
@@ -930,8 +1406,8 @@
         contentH += sec.height + (si > 0 ? 32 : 0);
       });
     } else if (useGrid) {
-      const gridRows = Math.ceil(count / 2);
-      contentH = gridRows * gridCardH + (gridRows - 1) * 24;
+      const gridRows = Math.ceil(count / gridCols);
+      contentH = gridRows * gridCardH + (gridRows - 1) * gridGap;
     } else {
       contentH = count * rowH + (count - 1) * rowGap;
     }
@@ -1043,29 +1519,32 @@
         curY += sec.height;
       });
     } else if (useGrid) {
+      const totalRows = Math.ceil(count / gridCols);
       items.forEach((entry, i) => {
         const d = entry.dish;
-        const r = Math.floor(i / 2);
-        const c = i % 2;
-        const isLastOdd = count % 2 === 1 && i === count - 1;
-        const x = isLastOdd ? (W - gridCardW) / 2 : padX + c * (gridCardW + 24);
-        const y = headerH + r * (gridCardH + 24);
+        const r = Math.floor(i / gridCols);
+        const c = i % gridCols;
+        const itemsInRow = r === totalRows - 1 ? count - r * gridCols : gridCols;
+        const rowW = itemsInRow * gridCardW + (itemsInRow - 1) * gridGap;
+        const rowStartX = (W - rowW) / 2;
+        const x = rowStartX + c * (gridCardW + gridGap);
+        const y = headerH + r * (gridCardH + gridGap);
 
         ctx.save();
         ctx.fillStyle = 'rgba(255, 253, 250, 0.88)';
         ctx.shadowColor = 'rgba(34, 24, 14, 0.08)';
         ctx.shadowBlur = 24;
         ctx.shadowOffsetY = 9;
-        roundRectPath(ctx, x, y, gridCardW, gridCardH, 28);
+        roundRectPath(ctx, x, y, gridCardW, gridCardH, gridCols === 3 ? 24 : 28);
         ctx.fill();
         ctx.restore();
 
-        const imgPad = 18;
+        const imgPad = gridCols === 3 ? 14 : 18;
         const imgSide = gridCardW - imgPad * 2;
         const im = loadedImgs[i];
         if (im) {
           ctx.save();
-          roundRectPath(ctx, x + imgPad, y + imgPad, imgSide, imgSide, 20);
+          roundRectPath(ctx, x + imgPad, y + imgPad, imgSide, imgSide, gridCols === 3 ? 18 : 20);
           ctx.clip();
           const scale = Math.max(imgSide / im.width, imgSide / im.height);
           const sw = im.width * scale;
@@ -1076,13 +1555,13 @@
 
         ctx.textAlign = 'center';
         ctx.fillStyle = '#1C1815';
-        fitFont(ctx, d.name, gridCardW - 28, 30, 22, (px) => `700 ${px}px "Noto Serif SC", serif`);
-        ctx.fillText(truncateCanvasText(ctx, d.name, gridCardW - 28), x + gridCardW / 2, y + imgPad + imgSide + 40);
+        fitFont(ctx, d.name, gridCardW - 24, gridCols === 3 ? 26 : 30, 19, (px) => `700 ${px}px "Noto Serif SC", serif`);
+        ctx.fillText(truncateCanvasText(ctx, d.name, gridCardW - 24), x + gridCardW / 2, y + imgPad + imgSide + (gridCols === 3 ? 34 : 40));
 
         ctx.fillStyle = '#7C7064';
-        ctx.font = '400 19px -apple-system, "Noto Sans SC", sans-serif';
+        ctx.font = `400 ${gridCols === 3 ? 17 : 19}px -apple-system, "Noto Sans SC", sans-serif`;
         const subLine = `${d.category} · ${(d.mainIngredients || []).slice(0, 2).join(' / ') || '家常风味'}`;
-        ctx.fillText(truncateCanvasText(ctx, subLine, gridCardW - 28), x + gridCardW / 2, y + imgPad + imgSide + 76);
+        ctx.fillText(truncateCanvasText(ctx, subLine, gridCardW - 24), x + gridCardW / 2, y + imgPad + imgSide + (gridCols === 3 ? 68 : 76));
       });
     } else {
       items.forEach((entry, i) => {
@@ -1238,7 +1717,20 @@
       if (!raw) return false;
       const parsed = JSON.parse(raw);
       if (parsed.mode === 'day' || parsed.mode === 'meal') state.mode = parsed.mode;
-      if (parsed.modeSettings) state.modeSettings = parsed.modeSettings;
+      if (parsed.modeSettings) {
+        ['meal', 'day'].forEach((m) => {
+          const saved = parsed.modeSettings[m];
+          if (!saved) return;
+          const validPreset =
+            saved.preset === 'custom' || Boolean(MODE_CONFIG[m].presets[saved.preset])
+              ? saved.preset
+              : MODE_CONFIG[m].defaultPreset;
+          state.modeSettings[m] = {
+            preset: validPreset,
+            customCounts: { ...MODE_CONFIG[m].defaultCustom, ...(saved.customCounts || {}) },
+          };
+        });
+      }
       if (parsed.effort) state.effort = parsed.effort;
       if (typeof parsed.avoidDays === 'number') state.avoidDays = parsed.avoidDays;
       if (parsed.menusByMode) {
@@ -1343,6 +1835,7 @@
     });
 
     $('menu-stage').addEventListener('click', (e) => {
+      if (Date.now() < state.suppressClickUntil) return;
       const target = e.target.closest('[data-action]');
       if (!target) return;
       const idx = Number(target.dataset.idx);
@@ -1355,10 +1848,40 @@
         rerollSingle(idx);
       } else if (action === 'pick') {
         openDishPicker(idx);
+      } else if (action === 'remove') {
+        e.stopPropagation();
+        removeDishAt(idx);
       } else if (action === 'detail') {
         openDishDetail(idx);
       }
     });
+
+    // Quick Swap Lunch <-> Dinner & Quick Add (+1 Dish) popover
+    $('btn-swap-meals').addEventListener('click', swapLunchAndDinner);
+    $('btn-quick-add').addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleQuickAddPopover();
+    });
+    $('quick-add-meal-seg').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-target-meal]');
+      if (!btn) return;
+      state.quickAddMeal = btn.dataset.targetMeal;
+      $('quick-add-meal-seg').querySelectorAll('.qa-seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.targetMeal === state.quickAddMeal);
+      });
+    });
+    $('quick-add-popover').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-add-group]');
+      if (!chip) return;
+      quickAddDish(chip.dataset.addGroup);
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.add-dish-wrap')) closeQuickAddPopover();
+    });
+    window.addEventListener('resize', updateScrollAllowance);
+
+    // Enable silky touch & mouse drag-to-swap with live FLIP 让位!
+    setupDragReorder();
 
     // Self-picker modal events
     $('picker-search').addEventListener('input', (e) => {
@@ -1423,6 +1946,7 @@
     });
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        closeQuickAddPopover();
         document.querySelectorAll('.glass-modal-backdrop').forEach((m) => m.classList.add('hidden'));
       }
     });

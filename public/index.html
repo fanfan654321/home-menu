@@ -72,6 +72,29 @@
             <span id="combo-label">2荤 1素</span>
           </div>
         </div>
+        <div class="stage-quick-actions">
+          <button type="button" id="btn-swap-meals" class="stage-pill-btn hidden" title="一键对调午餐与晚餐">
+            <span>⇅</span><span>午晚对调</span>
+          </button>
+          <div class="add-dish-wrap">
+            <button type="button" id="btn-quick-add" class="stage-pill-btn" aria-haspopup="true" aria-expanded="false" title="在当前桌面上直接加一道菜">
+              <span>＋</span><span>加一道</span>
+            </button>
+            <div id="quick-add-popover" class="quick-add-popover hidden" role="menu">
+              <div id="quick-add-meal-seg" class="quick-add-seg hidden">
+                <button type="button" class="qa-seg-btn active" data-target-meal="lunch">☀️ 加到午餐</button>
+                <button type="button" class="qa-seg-btn" data-target-meal="dinner">🌙 加到晚餐</button>
+              </div>
+              <div class="quick-add-grid">
+                <button type="button" class="qa-chip" data-add-group="荤菜">🥩 随机荤菜</button>
+                <button type="button" class="qa-chip" data-add-group="素菜">🥬 随机素菜</button>
+                <button type="button" class="qa-chip" data-add-group="汤羹">🍲 随机汤羹</button>
+                <button type="button" class="qa-chip" data-add-group="任意">🎲 随便一道</button>
+                <button type="button" class="qa-chip qa-chip-full" data-add-group="__pick__">👆 自己挑一道加进来</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="roll-notices" class="glass-notice hidden"></div>
@@ -82,7 +105,7 @@
       </section>
 
       <p class="stage-hint">
-        <span class="desktop-kbd">按 <kbd>Space</kbd> 随时换一桌 · </span>点菜图看主料 · 满意的点「锁住」
+        <span class="desktop-kbd">按 <kbd>Space</kbd> 随时换一桌 · </span>按住卡片可拖动换位 · 点菜图看主料 · 满意的点「锁住」
       </p>
     </main>
 
