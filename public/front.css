@@ -210,6 +210,50 @@ html, body {
 .stage-heading {
   text-align: center;
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(6px, 1dvh, 10px);
+}
+
+/* Prominent Apple Glass Segmented Mode Switch (Full Day vs Single Meal) */
+.mode-switch {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(45, 34, 24, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1px 3px rgba(34, 24, 14, 0.06), 0 6px 18px rgba(42, 31, 20, 0.05);
+}
+
+.mode-switch-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 7px 22px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.mode-switch-btn.active {
+  background: #FFFFFF;
+  color: var(--ink-1);
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgba(28, 22, 16, 0.11);
+}
+
+.stage-title-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .stage-eyebrow {
@@ -231,9 +275,9 @@ html, body {
 }
 
 .stage-title {
-  margin: clamp(5px, 1dvh, 10px) 0 0;
+  margin: 0;
   font-family: var(--font-serif);
-  font-size: clamp(22px, 3.2dvh, 38px);
+  font-size: clamp(21px, 3dvh, 34px);
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.15;
@@ -278,7 +322,98 @@ html, body {
 }
 
 .plate-gallery.count-many {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 260px));
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.4dvh, 14px);
+  max-width: 1220px;
+  margin: 0 auto;
+}
+
+/* Full-day 2-meal grouped rows (☀️ 午餐 / 🌙 晚餐) fitting 100% in 1 single viewport! */
+.day-meal-section {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(5px, 0.9dvh, 9px);
+  width: 100%;
+}
+
+.day-meal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 4px;
+}
+
+.day-meal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(255, 253, 249, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  color: var(--ink-1);
+  box-shadow: 0 2px 8px rgba(34, 24, 14, 0.06);
+}
+
+.day-meal-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.day-meal-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 1.4vw, 16px);
+}
+
+.day-meal-row.row-2 {
+  grid-template-columns: repeat(2, minmax(0, 380px));
+}
+
+.day-meal-row.row-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Full-day sleek horizontal glass cards so BOTH lunch & dinner rows fit in 1 screen! */
+.plate-gallery.count-many .glass-card {
+  flex-direction: row;
+  align-items: center;
+  padding: clamp(7px, 1.1dvh, 11px);
+  gap: clamp(9px, 1.1vw, 13px);
+  border-radius: 20px;
+}
+
+.plate-gallery.count-many .plate-frame {
+  width: clamp(74px, 13.2dvh, 116px);
+  height: clamp(74px, 13.2dvh, 116px);
+  border-radius: 14px;
+}
+
+.plate-gallery.count-many .float-tag {
+  top: 5px;
+  left: 5px;
+  font-size: 9.5px;
+  padding: 2px 6px;
+}
+
+.plate-gallery.count-many .float-lock-pill {
+  top: 5px;
+  right: 5px;
+  font-size: 9px;
+  padding: 2px 5px;
+}
+
+.plate-gallery.count-many .card-dish-name {
+  font-size: clamp(14.5px, 1.9dvh, 18px);
+}
+
+.plate-gallery.count-many .glass-mini-btn {
+  padding: 5px 6px;
+  font-size: 11.5px;
+  border-radius: 9px;
 }
 
 .stage-placeholder {
@@ -1036,14 +1171,19 @@ html, body {
     gap: 8px;
   }
   .stage-heading {
-    display: flex;
+    flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+  }
+  .mode-switch-btn {
+    padding: 5px 16px;
+    font-size: 12.5px;
   }
   .stage-title {
     margin: 0;
-    font-size: clamp(20px, 3.1dvh, 28px);
+    font-size: clamp(19px, 2.8dvh, 26px);
   }
   .plate-gallery.count-1 {
     grid-template-columns: minmax(0, min(340px, 46dvh));
@@ -1102,6 +1242,17 @@ html, body {
     grid-column: 1 / -1;
     width: min(300px, 26dvh);
     justify-self: center;
+  }
+  /* Full-day lunch + dinner sections on portrait tablet -> crisp 2-col per section, ZERO scroll! */
+  .day-meal-row,
+  .day-meal-row.row-2,
+  .day-meal-row.row-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .plate-gallery.count-many .plate-frame {
+    width: clamp(68px, 8.8dvh, 92px);
+    height: clamp(68px, 8.8dvh, 92px);
   }
   .liquid-dock {
     border-radius: 24px;
@@ -1189,6 +1340,42 @@ html, body {
   .plate-gallery.count-4 .plate-frame {
     width: clamp(68px, 10.8dvh, 88px);
     height: clamp(68px, 10.8dvh, 88px);
+  }
+  /* Mobile portrait full-day -> compact 2-column rows under ☀️午餐 / 🌙晚餐 */
+  .day-meal-row,
+  .day-meal-row.row-2,
+  .day-meal-row.row-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .day-meal-badge {
+    font-size: 11px;
+    padding: 2px 9px;
+  }
+  .plate-gallery.count-many {
+    gap: 7px;
+  }
+  .plate-gallery.count-many .glass-card {
+    flex-direction: row;
+    padding: 5px 7px 5px 5px;
+    gap: 7px;
+    border-radius: 14px;
+  }
+  .plate-gallery.count-many .plate-frame {
+    width: clamp(46px, 6.8dvh, 58px);
+    height: clamp(46px, 6.8dvh, 58px);
+    border-radius: 10px;
+  }
+  .plate-gallery.count-many .float-tag,
+  .plate-gallery.count-many .card-sub {
+    display: none;
+  }
+  .plate-gallery.count-many .card-dish-name {
+    font-size: 13.5px;
+  }
+  .plate-gallery.count-many .glass-mini-btn {
+    padding: 4px 4px;
+    font-size: 10.5px;
   }
   .float-tag {
     top: 5px;

@@ -1,59 +1,115 @@
 (() => {
-  const PRESETS = {
-    '2m1v': {
-      label: '2荤 1素',
-      slots: [
-        { group: '荤菜', count: 2 },
-        { group: '素菜', count: 1 },
-      ],
+  // Independent smart presets & defaults for Single Meal vs Full Day (grocery-friendly!)
+  const MODE_CONFIG = {
+    meal: {
+      title: '随机一餐',
+      rollLabel: '随机配一桌',
+      cookLabel: '就吃这顿',
+      cookedLabel: '已打卡',
+      customSectionLabel: '自定义本餐荤素道数',
+      defaultPreset: '2m1v',
+      defaultCustom: { 大荤: 1, 小荤: 1, 素菜: 1, 汤羹: 0, 凉菜: 0, 主食: 0 },
+      headlines: ['这一桌，怎么样？', '这顿就吃这几道', '自家厨房，开饭啦', '荤素刚刚好'],
+      presets: {
+        '2m1v': {
+          btn: '2荤1素',
+          label: '本餐 · 2荤 1素',
+          slots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }],
+        },
+        '1m1v1s': {
+          btn: '1荤1素1汤',
+          label: '本餐 · 1荤 1素 1汤',
+          slots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
+        },
+        '2m1v1s': {
+          btn: '2荤1素1汤',
+          label: '本餐 · 2荤 1素 1汤',
+          slots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
+        },
+        '3m1v': {
+          btn: '3荤1素',
+          label: '本餐 · 3荤 1素',
+          slots: [{ group: '荤菜', count: 3 }, { group: '素菜', count: 1 }],
+        },
+      },
     },
-    '1m1v1s': {
-      label: '1荤 1素 1汤',
-      slots: [
-        { group: '荤菜', count: 1 },
-        { group: '素菜', count: 1 },
-        { group: '汤羹', count: 1 },
-      ],
-    },
-    '2m1v1s': {
-      label: '2荤 1素 1汤',
-      slots: [
-        { group: '荤菜', count: 2 },
-        { group: '素菜', count: 1 },
-        { group: '汤羹', count: 1 },
-      ],
-    },
-    '3m1v': {
-      label: '3荤 1素',
-      slots: [
-        { group: '荤菜', count: 3 },
-        { group: '素菜', count: 1 },
-      ],
+    day: {
+      title: '随机全天',
+      rollLabel: '随机配全天',
+      cookLabel: '打卡全天',
+      cookedLabel: '今日已打卡',
+      customSectionLabel: '自定义全天荤素总道数（全天不重样）',
+      defaultPreset: '4m2v',
+      defaultCustom: { 大荤: 2, 小荤: 2, 素菜: 2, 汤羹: 0, 凉菜: 0, 主食: 0 },
+      headlines: ['全天菜单，一次买齐', '今天两餐不重样', '一整天吃这几道', '买菜省心全天搭配'],
+      presets: {
+        '4m2v': {
+          btn: '每餐2荤1素',
+          label: '全天 · 午2荤1素 + 晚2荤1素',
+          lunchSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }],
+          dinnerSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }],
+        },
+        '2m2v2s': {
+          btn: '每餐1荤1素1汤',
+          label: '全天 · 午1荤1素1汤 + 晚1荤1素1汤',
+          lunchSlots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
+          dinnerSlots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
+        },
+        '4m2v1s': {
+          btn: '4荤2素1汤',
+          label: '全天 · 午2荤1素 + 晚2荤1素1汤',
+          lunchSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }],
+          dinnerSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
+        },
+        '3m2v': {
+          btn: '3荤2素',
+          label: '全天 · 午2荤1素 + 晚1荤1素',
+          lunchSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }],
+          dinnerSlots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }],
+        },
+      },
     },
   };
 
-  const HEADLINES = [
-    '这一桌，怎么样？',
-    '今天就吃这几道',
-    '自家厨房，开饭啦',
-    '荤素刚刚好',
-    '这桌下饭安排上',
-  ];
-
   const state = {
+    mode: 'meal', // 'day' (left) | 'meal' (right)
     dishes: [],
-    preset: '2m1v',
-    customCounts: { 大荤: 1, 小荤: 1, 素菜: 1, 汤羹: 0, 凉菜: 0, 主食: 0 },
+    modeSettings: {
+      meal: {
+        preset: '2m1v',
+        customCounts: { 大荤: 1, 小荤: 1, 素菜: 1, 汤羹: 0, 凉菜: 0, 主食: 0 },
+      },
+      day: {
+        preset: '4m2v',
+        customCounts: { 大荤: 2, 小荤: 2, 素菜: 2, 汤羹: 0, 凉菜: 0, 主食: 0 },
+      },
+    },
     effort: '全部',
     avoidDays: 0,
-    currentMenu: [],
-    cookedThisRoll: false,
+    menusByMode: { meal: [], day: [] },
+    cookedByMode: { meal: false, day: false },
     isRolling: false,
     lastPosterBlob: null,
     lastPosterDataUrl: '',
   };
 
   const $ = (id) => document.getElementById(id);
+
+  function curCfg() {
+    return MODE_CONFIG[state.mode];
+  }
+
+  function curSet() {
+    return state.modeSettings[state.mode];
+  }
+
+  function curMenu() {
+    return state.menusByMode[state.mode];
+  }
+
+  function setCurMenu(list) {
+    state.menusByMode[state.mode] = list;
+  }
 
   function escapeHtml(str) {
     return String(str || '')
@@ -112,7 +168,6 @@
     return dish && dish.coverImage ? `/uploads/${encodeURIComponent(dish.coverImage)}` : '';
   }
 
-  // Decode image off-thread before swapping into DOM so transition is 100% glitch-free
   function preDecodeUrl(url) {
     if (!url) return Promise.resolve();
     const im = new Image();
@@ -126,31 +181,85 @@
     });
   }
 
-  function getActiveSlots() {
-    if (state.preset !== 'custom' && PRESETS[state.preset]) {
-      return PRESETS[state.preset].slots;
+  // Returns [{ group, mealPart: 'lunch'|'dinner'|null }]
+  function getActiveSlotPlan() {
+    const cfg = curCfg();
+    const set = curSet();
+    if (state.mode === 'meal') {
+      const slots =
+        set.preset !== 'custom' && cfg.presets[set.preset]
+          ? cfg.presets[set.preset].slots
+          : Object.entries(set.customCounts)
+              .filter(([, c]) => c > 0)
+              .map(([group, count]) => ({ group, count }));
+      const finalSlots = slots.length ? slots : cfg.presets[cfg.defaultPreset].slots;
+      const plan = [];
+      for (const s of finalSlots) {
+        for (let i = 0; i < s.count; i++) plan.push({ group: s.group, mealPart: null });
+      }
+      return plan;
     }
-    const out = [];
-    for (const [group, count] of Object.entries(state.customCounts)) {
-      if (count > 0) out.push({ group, count });
+
+    // Full-day mode: explicitly balanced into 'lunch' & 'dinner'
+    if (set.preset !== 'custom' && cfg.presets[set.preset]) {
+      const p = cfg.presets[set.preset];
+      const plan = [];
+      for (const s of p.lunchSlots) {
+        for (let i = 0; i < s.count; i++) plan.push({ group: s.group, mealPart: 'lunch' });
+      }
+      for (const s of p.dinnerSlots) {
+        for (let i = 0; i < s.count; i++) plan.push({ group: s.group, mealPart: 'dinner' });
+      }
+      return plan;
     }
-    return out.length ? out : [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }];
+
+    // Custom full-day counts: distribute each category evenly round-robin between lunch & dinner
+    const lunch = [];
+    const dinner = [];
+    let toggle = 0;
+    for (const [group, count] of Object.entries(set.customCounts)) {
+      for (let i = 0; i < count; i++) {
+        if (toggle % 2 === 0) lunch.push({ group, mealPart: 'lunch' });
+        else dinner.push({ group, mealPart: 'dinner' });
+        toggle++;
+      }
+    }
+    if (!lunch.length && !dinner.length) {
+      const p = cfg.presets[cfg.defaultPreset];
+      return [
+        ...p.lunchSlots.flatMap((s) => Array.from({ length: s.count }, () => ({ group: s.group, mealPart: 'lunch' }))),
+        ...p.dinnerSlots.flatMap((s) => Array.from({ length: s.count }, () => ({ group: s.group, mealPart: 'dinner' }))),
+      ];
+    }
+    return [...lunch, ...dinner];
   }
 
   function getComboLabel() {
-    if (state.preset !== 'custom' && PRESETS[state.preset]) {
-      return PRESETS[state.preset].label;
+    const cfg = curCfg();
+    const set = curSet();
+    if (set.preset !== 'custom' && cfg.presets[set.preset]) {
+      return cfg.presets[set.preset].label;
     }
     const parts = [];
-    for (const [cat, count] of Object.entries(state.customCounts)) {
+    for (const [cat, count] of Object.entries(set.customCounts)) {
       if (count > 0) parts.push(`${count}${cat}`);
     }
-    return parts.length ? parts.join(' ') : '2荤 1素';
+    const prefix = state.mode === 'day' ? '全天 · ' : '本餐 · ';
+    return prefix + (parts.length ? parts.join(' ') : '自定义');
   }
 
-  function updateCustomTotalBadge() {
-    const total = Object.values(state.customCounts).reduce((a, b) => a + b, 0);
-    $('custom-total-badge').textContent = `共 ${total} 道`;
+  function renderDockPresets() {
+    const cfg = curCfg();
+    const set = curSet();
+    const container = $('preset-pills');
+    const html = [
+      ...Object.entries(cfg.presets).map(
+        ([k, v]) =>
+          `<button type="button" class="dock-pill ${set.preset === k ? 'active' : ''}" data-preset="${k}">${escapeHtml(v.btn)}</button>`
+      ),
+      `<button type="button" class="dock-pill ${set.preset === 'custom' ? 'active' : ''}" data-preset="custom">自定义</button>`,
+    ].join('');
+    container.innerHTML = html;
   }
 
   function renderActiveFilterChips() {
@@ -164,32 +273,50 @@
       .join('');
   }
 
+  function setCookedUi(isCooked) {
+    state.cookedByMode[state.mode] = isCooked;
+    const cfg = curCfg();
+    const btn = $('btn-cook');
+    const lbl = $('btn-cook-label');
+    btn.classList.toggle('is-cooked', isCooked);
+    btn.disabled = isCooked;
+    lbl.textContent = isCooked ? cfg.cookedLabel : cfg.cookLabel;
+  }
+
   function syncUiState() {
-    document.querySelectorAll('#preset-pills .dock-pill').forEach((p) => {
-      p.classList.toggle('active', p.dataset.preset === state.preset);
+    const cfg = curCfg();
+    const set = curSet();
+
+    // Top mode switch (day vs meal)
+    document.querySelectorAll('#mode-switch .mode-switch-btn').forEach((b) => {
+      const active = b.dataset.mode === state.mode;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
     });
+
+    // Dock presets & hero button label
+    renderDockPresets();
+    document.querySelector('.hero-roll-label').textContent = cfg.rollLabel;
+
+    // Prefs sheet steppers & labels
+    $('custom-section-label').textContent = cfg.customSectionLabel;
     document.querySelectorAll('#custom-panel .glass-stepper').forEach((el) => {
       const cat = el.dataset.cat;
-      el.querySelector('.step-num').textContent = String(state.customCounts[cat] || 0);
+      el.querySelector('.step-num').textContent = String(set.customCounts[cat] || 0);
     });
+    const total = Object.values(set.customCounts).reduce((a, b) => a + b, 0);
+    $('custom-total-badge').textContent = `共 ${total} 道`;
+
     document.querySelectorAll('#effort-segs .apple-seg-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.effort === state.effort);
     });
     document.querySelectorAll('#avoid-segs .apple-seg-btn').forEach((b) => {
       b.classList.toggle('active', Number(b.dataset.avoid) === state.avoidDays);
     });
-    $('combo-label').textContent = getComboLabel();
-    updateCustomTotalBadge();
-    renderActiveFilterChips();
-  }
 
-  function setCookedUi(isCooked) {
-    state.cookedThisRoll = isCooked;
-    const btn = $('btn-cook');
-    const lbl = $('btn-cook-label');
-    btn.classList.toggle('is-cooked', isCooked);
-    btn.disabled = isCooked;
-    lbl.textContent = isCooked ? '已打卡' : '就吃这顿';
+    $('combo-label').textContent = getComboLabel();
+    setCookedUi(state.cookedByMode[state.mode]);
+    renderActiveFilterChips();
   }
 
   function renderNotices(notices) {
@@ -226,7 +353,7 @@
             : `<div class="plate-fallback">${escapeHtml(d.name.slice(0, 2))}</div>`
         }
         <span class="float-tag tag-${escapeHtml(d.category)}">${escapeHtml(d.category)}${hearty ? ' · 硬菜' : ''}</span>
-        ${entry.locked ? '<span class="float-lock-pill">已锁定</span>' : ''}
+        ${entry.locked ? '<span class="float-lock-pill">已锁</span>' : ''}
       </button>
 
       <div class="card-meta-wrap">
@@ -251,10 +378,30 @@
     `;
   }
 
+  function summarizePart(entries) {
+    let meat = 0;
+    let veg = 0;
+    let soup = 0;
+    let other = 0;
+    entries.forEach((e) => {
+      const c = e.dish.category;
+      if (c === '大荤' || c === '小荤') meat++;
+      else if (c === '素菜') veg++;
+      else if (c === '汤羹') soup++;
+      else other++;
+    });
+    const parts = [];
+    if (meat) parts.push(`${meat}荤`);
+    if (veg) parts.push(`${veg}素`);
+    if (soup) parts.push(`${soup}汤`);
+    if (other) parts.push(`${other}其他`);
+    return parts.join(' ');
+  }
+
   function renderMenuStage({ animateIndices = null } = {}) {
     const stage = $('menu-stage');
     const shell = $('viewport-shell');
-    const items = state.currentMenu;
+    const items = curMenu();
 
     if (!items.length) {
       stage.className = 'plate-gallery';
@@ -264,18 +411,48 @@
     }
 
     const len = items.length;
-    shell.classList.toggle('allow-scroll', len > 4);
+    const isDayGrouped = state.mode === 'day' && items.some((x) => x.mealPart === 'lunch' || x.mealPart === 'dinner');
+    shell.classList.toggle('allow-scroll', len > 7);
+
+    if (isDayGrouped) {
+      stage.className = 'plate-gallery count-many';
+      const lunchPairs = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart !== 'dinner');
+      const dinnerPairs = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart === 'dinner');
+
+      const buildSection = (badge, pairs) => {
+        if (!pairs.length) return '';
+        const rowCls = pairs.length <= 2 ? 'row-2' : pairs.length >= 4 ? 'row-4' : '';
+        const summary = summarizePart(pairs.map((p) => p.entry));
+        const cardsHtml = pairs
+          .map(({ entry, idx }) => {
+            const shouldAnim = animateIndices ? animateIndices.includes(idx) : false;
+            const animCls = shouldAnim && !entry.locked ? ' roll-in' : '';
+            const delay = shouldAnim && !entry.locked ? ` style="animation-delay:${idx * 34}ms"` : '';
+            return `<article class="glass-card${entry.locked ? ' is-locked' : ''}${animCls}" data-idx="${idx}"${delay}>${buildCardHtml(entry, idx)}</article>`;
+          })
+          .join('');
+        return `
+          <div class="day-meal-section">
+            <div class="day-meal-head">
+              <span class="day-meal-badge">${badge}</span>
+              <span class="day-meal-sub">${escapeHtml(summary)} · 共 ${pairs.length} 道</span>
+            </div>
+            <div class="day-meal-row ${rowCls}">${cardsHtml}</div>
+          </div>
+        `;
+      };
+
+      stage.innerHTML = buildSection('☀️ 午餐', lunchPairs) + buildSection('🌙 晚餐', dinnerPairs);
+      return;
+    }
+
     const countClass =
       len === 1 ? 'count-1' : len === 2 ? 'count-2' : len === 3 ? 'count-3' : len === 4 ? 'count-4' : 'count-many';
     stage.className = `plate-gallery ${countClass}`;
 
-    // Reuse DOM cards in-place when count hasn't changed for silky 120fps updates!
-    const existingCards = stage.querySelectorAll('.glass-card');
+    const existingCards = stage.querySelectorAll(':scope > .glass-card');
     const canReuse = existingCards.length === len;
-
-    if (!canReuse) {
-      stage.innerHTML = '';
-    }
+    if (!canReuse) stage.innerHTML = '';
 
     items.forEach((entry, idx) => {
       const shouldAnim = animateIndices ? animateIndices.includes(idx) : false;
@@ -294,7 +471,7 @@
       }
 
       if (shouldAnim && !entry.locked) {
-        card.style.animationDelay = `${idx * 45}ms`;
+        card.style.animationDelay = `${idx * 36}ms`;
         void card.offsetWidth;
         card.classList.add('roll-in');
       } else {
@@ -312,41 +489,49 @@
     void rollBtn.offsetWidth;
     rollBtn.classList.add('spinning');
 
-    const targetSlots = getActiveSlots();
-    const lockedEntries = preserveLocked ? state.currentMenu.filter((x) => x.locked) : [];
+    const plan = getActiveSlotPlan();
+    const lockedEntries = preserveLocked ? curMenu().filter((x) => x.locked) : [];
 
-    const neededGroups = [];
-    for (const s of targetSlots) {
-      for (let i = 0; i < s.count; i++) neededGroups.push(s.group);
-    }
+    // Match locked entries to exact plan slots (preserving lunch/dinner assignment!)
+    const filled = new Array(plan.length).fill(null);
+    const usedLocked = new Set();
 
-    const keptLocked = [];
-    const remainingGroups = [...neededGroups];
-    for (const entry of lockedEntries) {
-      const matchIdx = remainingGroups.findIndex(
-        (g) =>
-          g === '任意' ||
-          g === entry.slotGroup ||
-          g === entry.dish.category ||
-          (g === '荤菜' && (entry.dish.category === '大荤' || entry.dish.category === '小荤'))
+    // Pass 1: match same mealPart + compatible category
+    lockedEntries.forEach((entry, li) => {
+      const idx = plan.findIndex(
+        (slot, si) =>
+          !filled[si] &&
+          (slot.mealPart === entry.mealPart || !slot.mealPart) &&
+          (slot.group === '任意' ||
+            slot.group === entry.slotGroup ||
+            slot.group === entry.dish.category ||
+            (slot.group === '荤菜' && (entry.dish.category === '大荤' || entry.dish.category === '小荤')))
       );
-      if (matchIdx >= 0) {
-        keptLocked.push(entry);
-        remainingGroups.splice(matchIdx, 1);
-      } else if (remainingGroups.length > 0) {
-        keptLocked.push(entry);
-        remainingGroups.pop();
+      if (idx >= 0) {
+        filled[idx] = { ...entry, mealPart: plan[idx].mealPart };
+        usedLocked.add(li);
       }
-    }
+    });
+    // Pass 2: place any remaining locked entry in an open slot
+    lockedEntries.forEach((entry, li) => {
+      if (usedLocked.has(li)) return;
+      const idx = plan.findIndex((_, si) => !filled[si]);
+      if (idx >= 0) {
+        filled[idx] = { ...entry, mealPart: plan[idx].mealPart };
+        usedLocked.add(li);
+      }
+    });
 
-    const slotMap = new Map();
-    for (const g of remainingGroups) {
-      slotMap.set(g, (slotMap.get(g) || 0) + 1);
-    }
-    const reqSlots = [...slotMap.entries()].map(([group, count]) => ({ group, count }));
-    const excludeIds = keptLocked.map((x) => x.dish.id);
+    const openIndices = [];
+    const reqSlots = [];
+    plan.forEach((slot, si) => {
+      if (!filled[si]) {
+        openIndices.push(si);
+        reqSlots.push({ group: slot.group, count: 1 });
+      }
+    });
+    const excludeIds = filled.filter(Boolean).map((x) => x.dish.id);
 
-    // Lightweight GPU-only exit animation (160ms, zero img thrashing!)
     const unlockedEls = withAnim
       ? [...document.querySelectorAll('#menu-stage .glass-card:not(.is-locked)')]
       : [];
@@ -355,7 +540,7 @@
       c.classList.add('roll-out');
     });
 
-    const minExit = withAnim && unlockedEls.length ? new Promise((r) => setTimeout(r, 150)) : Promise.resolve();
+    const minExit = withAnim && unlockedEls.length ? new Promise((r) => setTimeout(r, 140)) : Promise.resolve();
 
     try {
       const fetchPromise =
@@ -372,24 +557,31 @@
           : Promise.resolve({ items: [], notices: [] });
 
       const [res] = await Promise.all([fetchPromise, minExit]);
-      const newlyPicked = (res.items || []).map((it) => ({
-        slotGroup: it.slotGroup,
-        dish: it.dish,
-        locked: false,
-      }));
+      const returned = res.items || [];
+      await Promise.all(returned.map((it) => preDecodeUrl(coverSrc(it.dish))));
 
-      // Pre-decode all newly selected images off main thread so they pop in crisply!
-      await Promise.all(newlyPicked.map((it) => preDecodeUrl(coverSrc(it.dish))));
+      openIndices.forEach((slotIdx, k) => {
+        if (returned[k]) {
+          filled[slotIdx] = {
+            slotGroup: returned[k].slotGroup,
+            dish: returned[k].dish,
+            mealPart: plan[slotIdx].mealPart,
+            locked: false,
+          };
+        }
+      });
 
-      state.currentMenu = [...keptLocked, ...newlyPicked];
+      const nextList = filled.filter(Boolean);
+      setCurMenu(nextList);
       setCookedUi(false);
       renderNotices(res.notices || []);
 
+      const headlines = curCfg().headlines;
       const curTitle = $('stage-headline').textContent;
-      const nextTitles = HEADLINES.filter((h) => h !== curTitle);
-      $('stage-headline').textContent = nextTitles[Math.floor(Math.random() * nextTitles.length)];
+      const others = headlines.filter((h) => h !== curTitle);
+      $('stage-headline').textContent = others[Math.floor(Math.random() * others.length)] || headlines[0];
 
-      const animIndices = state.currentMenu.map((e, i) => (!e.locked ? i : -1)).filter((i) => i >= 0);
+      const animIndices = nextList.map((e, i) => (!e.locked ? i : -1)).filter((i) => i >= 0);
       renderMenuStage({ animateIndices: withAnim ? animIndices : null });
       saveSession();
     } catch (err) {
@@ -402,7 +594,8 @@
 
   async function rerollSingle(idx) {
     if (state.isRolling) return;
-    const target = state.currentMenu[idx];
+    const list = curMenu();
+    const target = list[idx];
     if (!target) return;
     state.isRolling = true;
 
@@ -412,8 +605,8 @@
       cardEl.classList.add('roll-out');
     }
 
-    const minExit = new Promise((r) => setTimeout(r, 140));
-    const excludeIds = state.currentMenu.map((x) => x.dish.id);
+    const minExit = new Promise((r) => setTimeout(r, 130));
+    const excludeIds = list.map((x) => x.dish.id);
     try {
       const [res] = await Promise.all([
         api('/api/public/random', {
@@ -431,9 +624,10 @@
       if (res.items && res.items[0]) {
         const nextDish = res.items[0].dish;
         await preDecodeUrl(coverSrc(nextDish));
-        state.currentMenu[idx] = {
+        list[idx] = {
           slotGroup: res.items[0].slotGroup,
           dish: nextDish,
+          mealPart: target.mealPart || null,
           locked: false,
         };
         setCookedUi(false);
@@ -451,8 +645,25 @@
     }
   }
 
+  async function switchMode(nextMode) {
+    if (nextMode !== 'day' && nextMode !== 'meal') return;
+    if (nextMode === state.mode) return;
+    state.mode = nextMode;
+    syncUiState();
+    $('stage-headline').textContent = curCfg().headlines[0];
+    renderNotices([]);
+
+    if (curMenu().length > 0) {
+      const allIdx = curMenu().map((_, i) => i);
+      renderMenuStage({ animateIndices: allIdx });
+      saveSession();
+    } else {
+      await rollMenu(false, true);
+    }
+  }
+
   function openDishDetail(idx) {
-    const entry = state.currentMenu[idx];
+    const entry = curMenu()[idx];
     if (!entry) return;
     const d = entry.dish;
     const img = $('detail-img');
@@ -483,25 +694,41 @@
   }
 
   async function handleCookCheckIn() {
-    if (!state.currentMenu.length || state.cookedThisRoll) return;
-    const dishIds = state.currentMenu.map((x) => x.dish.id);
+    const list = curMenu();
+    if (!list.length || state.cookedByMode[state.mode]) return;
+    const dishIds = list.map((x) => x.dish.id);
     const mealDate = getTodayIso();
     try {
       await api('/api/public/cook', {
         method: 'POST',
         body: JSON.stringify({ dishIds, mealDate, mealSlot: '正餐' }),
       });
-      state.currentMenu.forEach((entry) => {
+      list.forEach((entry) => {
         entry.dish.lastCookedAt = mealDate;
         entry.dish.timesCooked = (entry.dish.timesCooked || 0) + 1;
       });
       setCookedUi(true);
       renderMenuStage();
       saveSession();
-      showToast('已记录今天这桌，祝用餐愉快！');
+      showToast(state.mode === 'day' ? '已打卡今日全天菜单！' : '已记录今天这桌，祝用餐愉快！');
     } catch (err) {
       showToast(err.message || '打卡失败');
     }
+  }
+
+  function collectMergedGroceries(items) {
+    const seen = new Set();
+    const out = [];
+    for (const it of items) {
+      for (const m of it.dish.mainIngredients || []) {
+        const clean = String(m || '').trim();
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          out.push(clean);
+        }
+      }
+    }
+    return out;
   }
 
   // ================= High-Res Apple Liquid Glass Menu Poster =================
@@ -526,19 +753,34 @@
     ctx.closePath();
   }
 
+  function wrapLines(ctx, text, maxWidth) {
+    const lines = [];
+    let cur = '';
+    for (const ch of text) {
+      if (ctx.measureText(cur + ch).width > maxWidth && cur) {
+        lines.push(cur);
+        cur = ch;
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
   async function generateMenuPoster() {
-    if (!state.currentMenu.length) return;
+    const items = curMenu();
+    if (!items.length) return;
     $('poster-modal').classList.remove('hidden');
     $('poster-loading').classList.remove('hidden');
     $('poster-img').classList.add('hidden');
 
-    const items = state.currentMenu;
     const count = items.length;
+    const isDay = state.mode === 'day';
+    const groceries = isDay ? collectMergedGroceries(items) : [];
     const W = 1080;
     const padX = 68;
     const headerH = 264;
-    const footerH = 128;
-
     const useGrid = count >= 4;
     const rowH = 264;
     const rowGap = 24;
@@ -549,6 +791,10 @@
     const contentH = useGrid
       ? gridRows * cardH + (gridRows - 1) * 24
       : count * rowH + (count - 1) * rowGap;
+
+    // Extra grocery summary strip in Full-Day mode!
+    const groceryBoxH = groceries.length ? 168 : 0;
+    const footerH = 120 + groceryBoxH;
     const H = headerH + contentH + footerH;
 
     const canvas = document.createElement('canvas');
@@ -569,12 +815,6 @@
     ctx.fillStyle = g1;
     ctx.fillRect(0, 0, W, H);
 
-    const g2 = ctx.createRadialGradient(W - 140, H - 200, 20, W - 140, H - 200, 480);
-    g2.addColorStop(0, 'rgba(170, 212, 186, 0.28)');
-    g2.addColorStop(1, 'rgba(170, 212, 186, 0)');
-    ctx.fillStyle = g2;
-    ctx.fillRect(0, 0, W, H);
-
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const pillText = `家味 · ${formatTodayDate()}`;
@@ -588,11 +828,11 @@
 
     ctx.fillStyle = '#1C1815';
     ctx.font = '700 48px "Noto Serif SC", "Songti SC", serif';
-    ctx.fillText('今日推荐菜单', W / 2, 162);
+    ctx.fillText(isDay ? '今日全天菜单' : '今日推荐菜单', W / 2, 162);
 
     ctx.fillStyle = '#7C7064';
     ctx.font = '500 23px -apple-system, "Noto Sans SC", sans-serif';
-    ctx.fillText(`${getComboLabel()}  ·  共 ${count} 道自家拿手菜`, W / 2, 214);
+    ctx.fillText(`${getComboLabel()}  ·  共 ${count} 道`, W / 2, 214);
 
     const loadedImgs = await Promise.all(items.map((x) => loadImage(coverSrc(x.dish))));
 
@@ -606,9 +846,9 @@
         const y = headerH + r * (cardH + 24);
 
         ctx.save();
-        ctx.fillStyle = 'rgba(255, 253, 250, 0.84)';
+        ctx.fillStyle = 'rgba(255, 253, 250, 0.86)';
         ctx.shadowColor = 'rgba(34, 24, 14, 0.08)';
-        ctx.shadowBlur = 28;
+        ctx.shadowBlur = 26;
         ctx.shadowOffsetY = 10;
         roundRectPath(ctx, x, y, cardW, cardH, 30);
         ctx.fill();
@@ -631,12 +871,13 @@
         ctx.textAlign = 'center';
         ctx.fillStyle = '#1C1815';
         ctx.font = '700 30px "Noto Serif SC", serif';
+        const mealPrefix = entry.mealPart === 'lunch' ? '☀️午 · ' : entry.mealPart === 'dinner' ? '🌙晚 · ' : '';
         ctx.fillText(d.name, x + cardW / 2, y + imgPad + imgSide + 42);
 
         ctx.fillStyle = '#7C7064';
         ctx.font = '400 19px -apple-system, "Noto Sans SC", sans-serif';
         ctx.fillText(
-          `${d.category} · ${(d.mainIngredients || []).slice(0, 3).join(' / ') || '家常风味'}`,
+          `${mealPrefix}${d.category} · ${(d.mainIngredients || []).slice(0, 2).join(' / ') || '家常风味'}`,
           x + cardW / 2,
           y + imgPad + imgSide + 80
         );
@@ -649,9 +890,9 @@
         const w = W - padX * 2;
 
         ctx.save();
-        ctx.fillStyle = 'rgba(255, 253, 250, 0.84)';
+        ctx.fillStyle = 'rgba(255, 253, 250, 0.86)';
         ctx.shadowColor = 'rgba(34, 24, 14, 0.08)';
-        ctx.shadowBlur = 28;
+        ctx.shadowBlur = 26;
         ctx.shadowOffsetY = 10;
         roundRectPath(ctx, x, y, w, rowH, 30);
         ctx.fill();
@@ -697,10 +938,32 @@
       });
     }
 
+    // Full-day merged grocery strip!
+    if (groceries.length) {
+      const gy = headerH + contentH + 28;
+      ctx.fillStyle = 'rgba(255, 253, 250, 0.86)';
+      roundRectPath(ctx, padX, gy, W - padX * 2, 134, 24);
+      ctx.fill();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#C84B31';
+      ctx.font = '700 21px -apple-system, "Noto Sans SC", sans-serif';
+      ctx.fillText('🛒 今日买菜主料汇总（已自动去重）', padX + 26, gy + 36);
+
+      ctx.fillStyle = '#4A4038';
+      ctx.font = '400 20px -apple-system, "Noto Sans SC", sans-serif';
+      const lines = wrapLines(ctx, groceries.join('、'), W - padX * 2 - 52).slice(0, 2);
+      lines.forEach((ln, li) => ctx.fillText(ln, padX + 26, gy + 74 + li * 30));
+    }
+
     ctx.textAlign = 'center';
     ctx.fillStyle = '#8A7E72';
     ctx.font = '500 21px -apple-system, "Noto Sans SC", sans-serif';
-    ctx.fillText('家味私有厨房  ·  今天吃这桌行不行？', W / 2, H - 64);
+    ctx.fillText(
+      isDay ? '家味私有厨房  ·  今天全天就买这些菜行不行？' : '家味私有厨房  ·  今天吃这桌行不行？',
+      W / 2,
+      H - 56
+    );
 
     const dataUrl = canvas.toDataURL('image/png');
     state.lastPosterDataUrl = dataUrl;
@@ -720,24 +983,47 @@
   }
 
   function buildTextMenu() {
-    const lines = [`🍽️ 今日推荐菜单（${formatTodayDate()}）`, ''];
-    state.currentMenu.forEach((entry, i) => {
-      lines.push(`${i + 1}. ${entry.dish.name}（${entry.dish.category}）`);
-    });
-    lines.push('', '今天吃这几道行不行？');
+    const items = curMenu();
+    const isDay = state.mode === 'day';
+    const lines = [
+      `🍽️ ${isDay ? '今日全天菜单' : '今日推荐菜单'}（${formatTodayDate()}）`,
+      '',
+    ];
+    if (isDay) {
+      const lunch = items.filter((x) => x.mealPart !== 'dinner');
+      const dinner = items.filter((x) => x.mealPart === 'dinner');
+      if (lunch.length) {
+        lines.push('☀️ 午餐：');
+        lunch.forEach((e, i) => lines.push(`  ${i + 1}. ${e.dish.name}（${e.dish.category}）`));
+      }
+      if (dinner.length) {
+        lines.push('', '🌙 晚餐：');
+        dinner.forEach((e, i) => lines.push(`  ${i + 1}. ${e.dish.name}（${e.dish.category}）`));
+      }
+      const groceries = collectMergedGroceries(items);
+      if (groceries.length) {
+        lines.push('', `🛒 买菜主料汇总：${groceries.join('、')}`);
+      }
+      lines.push('', '今天全天吃这几道、一起去买菜行不行？');
+    } else {
+      items.forEach((entry, i) => {
+        lines.push(`${i + 1}. ${entry.dish.name}（${entry.dish.category}）`);
+      });
+      lines.push('', '今天吃这几道行不行？');
+    }
     return lines.join('\n');
   }
 
   function saveSession() {
     try {
       sessionStorage.setItem(
-        'home_menu_glass_v3',
+        'home_menu_glass_v4',
         JSON.stringify({
-          preset: state.preset,
-          customCounts: state.customCounts,
+          mode: state.mode,
+          modeSettings: state.modeSettings,
           effort: state.effort,
           avoidDays: state.avoidDays,
-          currentMenu: state.currentMenu,
+          menusByMode: state.menusByMode,
         })
       );
     } catch (_) {}
@@ -745,16 +1031,16 @@
 
   function restoreSession() {
     try {
-      const raw = sessionStorage.getItem('home_menu_glass_v3');
+      const raw = sessionStorage.getItem('home_menu_glass_v4');
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      if (parsed.preset) state.preset = parsed.preset;
-      if (parsed.customCounts) state.customCounts = parsed.customCounts;
+      if (parsed.mode === 'day' || parsed.mode === 'meal') state.mode = parsed.mode;
+      if (parsed.modeSettings) state.modeSettings = parsed.modeSettings;
       if (parsed.effort) state.effort = parsed.effort;
       if (typeof parsed.avoidDays === 'number') state.avoidDays = parsed.avoidDays;
-      if (Array.isArray(parsed.currentMenu) && parsed.currentMenu.length) {
-        state.currentMenu = parsed.currentMenu;
-        return true;
+      if (parsed.menusByMode) {
+        state.menusByMode = parsed.menusByMode;
+        return curMenu().length > 0;
       }
     } catch (_) {}
     return false;
@@ -766,17 +1052,26 @@
   }
 
   function bindEvents() {
+    // Prominent Top Mode Switch (Left = Full Day, Right = Single Meal)
+    $('mode-switch').addEventListener('click', (e) => {
+      const btn = e.target.closest('.mode-switch-btn');
+      if (!btn) return;
+      switchMode(btn.dataset.mode);
+    });
+
+    // Dock presets
     $('preset-pills').addEventListener('click', (e) => {
       const btn = e.target.closest('.dock-pill');
       if (!btn) return;
       const p = btn.dataset.preset;
+      const set = curSet();
       if (p === 'custom') {
-        state.preset = 'custom';
+        set.preset = 'custom';
         syncUiState();
         openPrefs();
         return;
       }
-      state.preset = p;
+      set.preset = p;
       syncUiState();
       rollMenu(true, true);
     });
@@ -792,8 +1087,10 @@
       const item = btn.closest('.glass-stepper');
       const cat = item.dataset.cat;
       const dir = Number(btn.dataset.dir);
-      state.customCounts[cat] = Math.max(0, Math.min(6, (state.customCounts[cat] || 0) + dir));
-      state.preset = 'custom';
+      const set = curSet();
+      const maxPerCat = state.mode === 'day' ? 8 : 6;
+      set.customCounts[cat] = Math.max(0, Math.min(maxPerCat, (set.customCounts[cat] || 0) + dir));
+      set.preset = 'custom';
       syncUiState();
     });
 
@@ -812,12 +1109,15 @@
     });
 
     $('btn-prefs-reset').addEventListener('click', () => {
-      state.preset = '2m1v';
-      state.customCounts = { 大荤: 1, 小荤: 1, 素菜: 1, 汤羹: 0, 凉菜: 0, 主食: 0 };
+      const cfg = curCfg();
+      state.modeSettings[state.mode] = {
+        preset: cfg.defaultPreset,
+        customCounts: { ...cfg.defaultCustom },
+      };
       state.effort = '全部';
       state.avoidDays = 0;
       syncUiState();
-      showToast('已恢复默认：纯按 2荤1素 随机');
+      showToast(`已恢复「${cfg.title}」默认设置`);
     });
 
     $('btn-prefs-apply').addEventListener('click', () => {
@@ -845,7 +1145,7 @@
       const idx = Number(target.dataset.idx);
       const action = target.dataset.action;
       if (action === 'lock') {
-        state.currentMenu[idx].locked = !state.currentMenu[idx].locked;
+        curMenu()[idx].locked = !curMenu()[idx].locked;
         renderMenuStage();
         saveSession();
       } else if (action === 'reroll') {
@@ -862,7 +1162,7 @@
       if (!state.lastPosterDataUrl) return;
       const a = document.createElement('a');
       a.href = state.lastPosterDataUrl;
-      a.download = `家味-${getTodayIso()}-今日菜单.png`;
+      a.download = `家味-${getTodayIso()}-${state.mode === 'day' ? '全天菜单' : '今日菜单'}.png`;
       a.click();
       showToast('已保存高清菜单海报');
     });
@@ -870,10 +1170,8 @@
     $('btn-share-poster').addEventListener('click', async () => {
       if (!state.lastPosterBlob) return;
       try {
-        const file = new File([state.lastPosterBlob], `家味-${getTodayIso()}-今日菜单.png`, {
-          type: 'image/png',
-        });
-        await navigator.share({ title: '今日推荐菜单', text: buildTextMenu(), files: [file] });
+        const file = new File([state.lastPosterBlob], `家味-${getTodayIso()}.png`, { type: 'image/png' });
+        await navigator.share({ title: curCfg().title, text: buildTextMenu(), files: [file] });
       } catch (_) {}
     });
 
@@ -922,10 +1220,12 @@
 
       if (restored) {
         const byId = new Map(state.dishes.map((d) => [d.id, d]));
-        state.currentMenu = state.currentMenu
-          .map((e) => (byId.has(e.dish.id) ? { ...e, dish: byId.get(e.dish.id) } : null))
-          .filter(Boolean);
-        if (state.currentMenu.length) {
+        ['meal', 'day'].forEach((m) => {
+          state.menusByMode[m] = (state.menusByMode[m] || [])
+            .map((e) => (byId.has(e.dish.id) ? { ...e, dish: byId.get(e.dish.id) } : null))
+            .filter(Boolean);
+        });
+        if (curMenu().length) {
           renderMenuStage();
           return;
         }

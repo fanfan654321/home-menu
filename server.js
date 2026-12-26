@@ -531,6 +531,17 @@ async function handleApi(req, res, pathname, urlObj) {
     return sendJson(res, 200, { ok: true });
   }
 
+  // Dedup audit overview & one-click split/restore
+  if (req.method === 'GET' && pathname === '/api/dedup-records') {
+    return sendJson(res, 200, store.listDedupOverview());
+  }
+
+  if (req.method === 'POST' && pathname === '/api/dedup-records/split') {
+    const body = await readJsonBody(req, 256 * 1024);
+    const result = store.splitMergedOccurrence(body);
+    return sendJson(res, 201, { ok: true, ...result });
+  }
+
   // Upload a cropped dish cover or standalone dish image
   if (req.method === 'POST' && pathname === '/api/uploads/data-url') {
     const body = await readJsonBody(req, 12 * 1024 * 1024);

@@ -161,6 +161,20 @@ function createDatabase(dataDir) {
       dish_id INTEGER NOT NULL REFERENCES dishes(id) ON DELETE CASCADE,
       UNIQUE(meal_id, dish_id)
     );
+
+    CREATE TABLE IF NOT EXISTS dedup_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_name TEXT NOT NULL,
+      target_dish_id INTEGER REFERENCES dishes(id) ON DELETE CASCADE,
+      target_dish_name TEXT NOT NULL DEFAULT '',
+      meal_id INTEGER REFERENCES meals(id) ON DELETE SET NULL,
+      meal_date TEXT NOT NULL DEFAULT '',
+      meal_photo TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'merged',
+      restored_dish_id INTEGER REFERENCES dishes(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 
   function getSetting(key) {
@@ -459,6 +473,20 @@ function createDatabase(dataDir) {
         });
         mergedDishes.push(updated);
         db.prepare('INSERT OR IGNORE INTO meal_dishes (meal_id, dish_id) VALUES (?, ?)').run(mealId, updated.id);
+        db.prepare(`
+          INSERT INTO dedup_logs (
+            source_name, target_dish_id, target_dish_name, meal_id, meal_date, meal_photo, reason, status, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'merged', ?)
+        `).run(
+          String(item.name || updated.name).trim(),
+          updated.id,
+          updated.name,
+          mealId,
+          effectiveDate,
+          imagePath || '',
+          action === 'merge' ? '手动合并到已有菜' : '自动识别为同一道菜并去重合并',
+          now
+        );
       } else {
         // Create brand new dish (handle rare concurrent duplicate gracefully)
         let dish;
@@ -562,6 +590,128 @@ function createDatabase(dataDir) {
     return { deleted: info.changes > 0, imagePath: row ? row.image_path : '' };
   }
 
+  function listDedupOverview() {
+    const allDishes = listDishes({ sort: 'most_cooked' });
+    const mealStmt = db.prepare(`
+      SELECT m.id, m.meal_date, m.meal_slot, m.image_path, m.notes
+      FROM meals m
+      INNER JOIN meal_dishes md ON md.meal_id = m.id
+      WHERE md.dish_id = ?
+      ORDER BY m.meal_date DESC, m.id DESC
+    `);
+
+    const mergedGroups = [];
+    for (const d of allDishes) {
+      const occ = mealStmt.all(d.id).map((m) => ({
+        mealId: m.id,
+        mealDate: m.meal_date,
+        mealSlot: m.meal_slot,
+        imagePath: m.image_path || '',
+        notes: m.notes || '',
+      }));
+      if (occ.length >= 2 || d.timesCooked >= 2) {
+        mergedGroups.push({
+          dish: d,
+          occurrenceCount: Math.max(occ.length, d.timesCooked),
+          occurrences: occ,
+        });
+      }
+    }
+
+    const logs = db
+      .prepare('SELECT * FROM dedup_logs ORDER BY id DESC LIMIT 100')
+      .all()
+      .map((r) => ({
+        id: r.id,
+        sourceName: r.source_name,
+        targetDishId: r.target_dish_id,
+        targetDishName: r.target_dish_name,
+        mealId: r.meal_id,
+        mealDate: r.meal_date,
+        mealPhoto: r.meal_photo,
+        reason: r.reason,
+        status: r.status,
+        restoredDishId: r.restored_dish_id,
+        createdAt: r.created_at,
+      }));
+
+    const totalDedupSaves = mergedGroups.reduce((sum, g) => sum + Math.max(0, g.occurrenceCount - 1), 0);
+    return {
+      totalGroups: mergedGroups.length,
+      totalDedupSaves,
+      mergedGroups,
+      logs,
+    };
+  }
+
+  function splitMergedOccurrence(input) {
+    const sourceDishId = Number(input.sourceDishId);
+    const mealId = input.mealId ? Number(input.mealId) : null;
+    const newName = String(input.newName || '').trim();
+    if (!sourceDishId || !newName) {
+      throw new Error('请填写要拆分恢复的新菜名');
+    }
+    const source = getDishById(sourceDishId);
+    if (!source) throw new Error('原菜品不存在');
+
+    const mealRow = mealId ? db.prepare('SELECT * FROM meals WHERE id = ?').get(mealId) : null;
+    const effectiveDate = mealRow ? mealRow.meal_date : formatDateOffset(0);
+    const effectiveCover = String(input.coverImage || '').trim() || (mealRow ? mealRow.image_path || '' : '');
+
+    const newDish = createDish({
+      name: newName,
+      category: input.category || source.category,
+      effort: input.effort || source.effort,
+      mainIngredients: Array.isArray(input.mainIngredients) ? input.mainIngredients : [],
+      seasonings: Array.isArray(input.seasonings) ? input.seasonings : [],
+      tags: Array.isArray(input.tags) ? input.tags : [],
+      notes: String(input.notes || `从「${source.name}」的去重记录中拆分恢复`).trim(),
+      coverImage: effectiveCover,
+      timesCooked: 1,
+      lastCookedAt: effectiveDate,
+    });
+
+    if (mealId) {
+      db.prepare('DELETE FROM meal_dishes WHERE meal_id = ? AND dish_id = ?').run(mealId, sourceDishId);
+      db.prepare('INSERT OR IGNORE INTO meal_dishes (meal_id, dish_id) VALUES (?, ?)').run(mealId, newDish.id);
+    }
+
+    // Recompute times_cooked & last_cooked_at for source dish cleanly
+    const remainingMeals = db
+      .prepare(`
+        SELECT m.meal_date FROM meals m
+        INNER JOIN meal_dishes md ON md.meal_id = m.id
+        WHERE md.dish_id = ?
+        ORDER BY m.meal_date DESC
+      `)
+      .all(sourceDishId);
+    const nextCount = Math.max(1, remainingMeals.length || source.timesCooked - 1);
+    const nextLast = remainingMeals[0] ? remainingMeals[0].meal_date : source.lastCookedAt;
+    const updatedSource = updateDish(sourceDishId, {
+      timesCooked: nextCount,
+      lastCookedAt: nextLast,
+    });
+
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO dedup_logs (
+        source_name, target_dish_id, target_dish_name, meal_id, meal_date, meal_photo, reason, status, restored_dish_id, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'restored', ?, ?)
+    `).run(
+      newDish.name,
+      sourceDishId,
+      source.name,
+      mealId,
+      effectiveDate,
+      mealRow ? mealRow.image_path || '' : '',
+      `已从「${source.name}」拆出恢复为独立菜品`,
+      newDish.id,
+      now
+    );
+
+    return { newDish, updatedSource };
+  }
+
   function exportAllData() {
     return {
       version: 1,
@@ -614,6 +764,8 @@ function createDatabase(dataDir) {
     recordCookedMeal,
     listMeals,
     deleteMeal,
+    listDedupOverview,
+    splitMergedOccurrence,
     exportAllData,
     importDishesData,
   };

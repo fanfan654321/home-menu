@@ -59,12 +59,19 @@
     <!-- Single-Viewport Center Hero Stage -->
     <main class="hero-stage">
       <div class="stage-heading">
-        <div class="stage-eyebrow">
-          <span id="today-date-label">今日厨房</span>
-          <span class="eyebrow-dot">·</span>
-          <span id="combo-label">2荤 1素</span>
+        <!-- Prominent Apple Pill Switch: Left = Full Day, Right = Single Meal -->
+        <div class="mode-switch" id="mode-switch" role="tablist" aria-label="随机模式切换">
+          <button type="button" class="mode-switch-btn" role="tab" data-mode="day" aria-selected="false">随机全天</button>
+          <button type="button" class="mode-switch-btn active" role="tab" data-mode="meal" aria-selected="true">随机一餐</button>
         </div>
-        <h1 class="stage-title" id="stage-headline">这一桌，怎么样？</h1>
+        <div class="stage-title-wrap">
+          <h1 class="stage-title" id="stage-headline">这一桌，怎么样？</h1>
+          <div class="stage-eyebrow">
+            <span id="today-date-label">今日厨房</span>
+            <span class="eyebrow-dot">·</span>
+            <span id="combo-label">2荤 1素</span>
+          </div>
+        </div>
       </div>
 
       <div id="roll-notices" class="glass-notice hidden"></div>
@@ -137,7 +144,7 @@
 
       <div class="prefs-section">
         <div class="prefs-section-head">
-          <span class="prefs-label">自定义荤素道数</span>
+          <span class="prefs-label" id="custom-section-label">自定义荤素道数</span>
           <span id="custom-total-badge" class="prefs-badge">共 3 道</span>
         </div>
         <div class="stepper-grid" id="custom-panel">
