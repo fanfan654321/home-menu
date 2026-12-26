@@ -322,97 +322,145 @@ html, body {
 }
 
 .plate-gallery.count-many {
+  grid-template-columns: repeat(3, minmax(0, min(252px, 26.5dvh)));
+  gap: clamp(10px, 1.3vw, 18px);
+}
+
+/* ================= Full-Day Big-Card Apple Gallery (Zero Scroll, Big Square Photos!) ================= */
+.plate-gallery.day-gallery {
   display: flex;
   flex-direction: column;
-  gap: clamp(8px, 1.4dvh, 14px);
-  max-width: 1220px;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 1.2dvh, 14px);
+  width: 100%;
   margin: 0 auto;
 }
 
-/* Full-day 2-meal grouped rows (☀️ 午餐 / 🌙 晚餐) fitting 100% in 1 single viewport! */
-.day-meal-section {
+.day-meal-band {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: clamp(9px, 1.2vw, 15px);
+  width: fit-content;
+  max-width: 100%;
+}
+
+/* Left Apple Glass Vertical Rail on Landscape/Desktop (saves 60px vertical height -> bigger photos!) */
+.day-band-rail {
+  width: 52px;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: clamp(5px, 0.9dvh, 9px);
-  width: 100%;
-}
-
-.day-meal-head {
-  display: flex;
   align-items: center;
-  gap: 8px;
-  padding-left: 4px;
-}
-
-.day-meal-badge {
-  display: inline-flex;
-  align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 3px 11px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  background: rgba(255, 253, 249, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  color: var(--ink-1);
-  box-shadow: 0 2px 8px rgba(34, 24, 14, 0.06);
-}
-
-.day-meal-sub {
-  font-size: 12px;
-  color: var(--ink-3);
-}
-
-.day-meal-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(10px, 1.4vw, 16px);
-}
-
-.day-meal-row.row-2 {
-  grid-template-columns: repeat(2, minmax(0, 380px));
-}
-
-.day-meal-row.row-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-/* Full-day sleek horizontal glass cards so BOTH lunch & dinner rows fit in 1 screen! */
-.plate-gallery.count-many .glass-card {
-  flex-direction: row;
-  align-items: center;
-  padding: clamp(7px, 1.1dvh, 11px);
-  gap: clamp(9px, 1.1vw, 13px);
+  padding: 8px 4px;
   border-radius: 20px;
+  background: rgba(255, 253, 249, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8px 20px rgba(34, 24, 14, 0.06);
+  text-align: center;
 }
 
-.plate-gallery.count-many .plate-frame {
-  width: clamp(74px, 13.2dvh, 116px);
-  height: clamp(74px, 13.2dvh, 116px);
-  border-radius: 14px;
+.day-meal-band.tone-lunch .day-band-rail {
+  background: linear-gradient(180deg, rgba(255, 246, 229, 0.90) 0%, rgba(255, 253, 249, 0.76) 100%);
 }
 
-.plate-gallery.count-many .float-tag {
-  top: 5px;
-  left: 5px;
+.day-meal-band.tone-dinner .day-band-rail {
+  background: linear-gradient(180deg, rgba(238, 243, 253, 0.88) 0%, rgba(255, 253, 249, 0.76) 100%);
+}
+
+.day-rail-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.day-rail-title {
+  font-family: var(--font-serif);
+  font-size: 14.5px;
+  font-weight: 700;
+  writing-mode: vertical-rl;
+  letter-spacing: 0.24em;
+  color: var(--ink-1);
+}
+
+.day-rail-sub {
+  font-size: 10px;
+  line-height: 1.25;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.day-band-cards {
+  display: grid;
+  grid-template-columns: repeat(3, min(252px, 26.5dvh, calc((100vw - 130px) / 3)));
+  gap: clamp(9px, 1.3vw, 18px);
+  align-items: stretch;
+}
+
+.day-band-cards.cols-2 {
+  grid-template-columns: repeat(2, min(262px, 27.5dvh, calc((100vw - 120px) / 2)));
+}
+
+.day-band-cards.cols-4 {
+  grid-template-columns: repeat(4, min(226px, 25.5dvh, calc((100vw - 140px) / 4)));
+  gap: clamp(7px, 1vw, 13px);
+}
+
+/* Keep the SAME gorgeous vertical big-card aesthetic as single-meal mode! */
+.plate-gallery.day-gallery .glass-card {
+  flex-direction: column;
+  padding: clamp(6px, 0.95dvh, 10px);
+  gap: clamp(5px, 0.75dvh, 8px);
+  border-radius: clamp(16px, 2dvh, 22px);
+}
+
+.plate-gallery.day-gallery .plate-frame {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: clamp(11px, 1.4dvh, 16px);
+}
+
+.plate-gallery.day-gallery .card-meta-wrap {
+  gap: clamp(4px, 0.6dvh, 7px);
+}
+
+.plate-gallery.day-gallery .card-body {
+  padding: 0 2px;
+}
+
+.plate-gallery.day-gallery .card-sub {
+  display: none;
+}
+
+.plate-gallery.day-gallery .card-dish-name {
+  font-size: clamp(13.5px, 1.9dvh, 17px);
+  text-align: center;
+}
+
+.plate-gallery.day-gallery .float-tag {
+  top: 6px;
+  left: 6px;
+  font-size: 9.5px;
+  padding: 2px 7px;
+}
+
+.plate-gallery.day-gallery .float-lock-pill {
+  top: 6px;
+  right: 6px;
   font-size: 9.5px;
   padding: 2px 6px;
 }
 
-.plate-gallery.count-many .float-lock-pill {
-  top: 5px;
-  right: 5px;
-  font-size: 9px;
-  padding: 2px 5px;
+.plate-gallery.day-gallery .card-controls {
+  gap: 4px;
 }
 
-.plate-gallery.count-many .card-dish-name {
-  font-size: clamp(14.5px, 1.9dvh, 18px);
-}
-
-.plate-gallery.count-many .glass-mini-btn {
-  padding: 5px 6px;
-  font-size: 11.5px;
+.plate-gallery.day-gallery .glass-mini-btn {
+  padding: clamp(4px, 0.55dvh, 6px) 2px;
+  font-size: 10.5px;
+  gap: 2px;
   border-radius: 9px;
 }
 
@@ -1019,8 +1067,9 @@ html, body {
 .detail-sheet {
   padding: 0;
   max-width: 420px;
+  max-height: 88dvh;
   gap: 0;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .detail-close-float {
@@ -1041,18 +1090,51 @@ html, body {
 .detail-hero-photo {
   width: 100%;
   aspect-ratio: 1 / 1;
+  max-height: 44dvh;
   background: #F6F0E6;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .detail-hero-photo img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
 .detail-content {
   padding: 18px 20px 22px;
+}
+
+/* Tablet & Desktop: crisp horizontal split detail card (zero clipping!) */
+@media (min-width: 680px) {
+  .detail-sheet {
+    max-width: min(700px, 92vw);
+    flex-direction: row;
+    align-items: stretch;
+    overflow: hidden;
+  }
+  .detail-hero-photo {
+    width: min(320px, 44vw);
+    max-height: none;
+    aspect-ratio: 1 / 1;
+  }
+  .detail-hero-photo img {
+    object-fit: cover;
+  }
+  .detail-content {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    max-height: 82dvh;
+    padding: 24px 26px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
 }
 
 .detail-head {
@@ -1116,14 +1198,29 @@ html, body {
   color: var(--ink-2);
 }
 
+.poster-sheet {
+  max-width: min(560px, 94vw);
+  max-height: 90dvh;
+  overflow: hidden;
+  padding: 16px 18px;
+  gap: 12px;
+}
+
+.poster-sheet .sheet-head,
+.poster-sheet .poster-btn-row {
+  flex-shrink: 0;
+}
+
 .poster-stage {
+  flex: 1 1 auto;
+  min-height: 0;
   background: #F3EEE6;
   border-radius: 18px;
-  padding: 8px;
+  padding: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 200px;
+  overflow: hidden;
 }
 
 /* Visual Dish Self-Picker Modal */
@@ -1256,10 +1353,14 @@ html, body {
 }
 
 .poster-img {
-  width: 100%;
+  width: auto;
   height: auto;
+  max-width: 100%;
+  max-height: calc(90dvh - 178px);
+  object-fit: contain;
   border-radius: 12px;
   display: block;
+  box-shadow: 0 8px 26px rgba(24, 18, 12, 0.12);
 }
 
 .toast-root {
@@ -1324,6 +1425,20 @@ html, body {
     grid-template-columns: repeat(4, minmax(0, min(260px, 39dvh)));
     gap: clamp(10px, 1.5vw, 18px);
   }
+  .plate-gallery.day-gallery {
+    gap: clamp(7px, 1.1dvh, 12px);
+  }
+  .day-band-cards {
+    grid-template-columns: repeat(3, min(244px, 26.8dvh, calc((100vw - 120px) / 3)));
+    gap: clamp(10px, 1.5vw, 18px);
+  }
+  .day-band-cards.cols-2 {
+    grid-template-columns: repeat(2, min(256px, 28dvh, calc((100vw - 120px) / 2)));
+  }
+  .day-band-cards.cols-4 {
+    grid-template-columns: repeat(4, min(214px, 25dvh, calc((100vw - 130px) / 4)));
+    gap: clamp(8px, 1.1vw, 14px);
+  }
   .glass-card {
     padding: clamp(9px, 1.4dvh, 13px);
     gap: clamp(6px, 1.1dvh, 10px);
@@ -1368,16 +1483,38 @@ html, body {
     width: min(300px, 26dvh);
     justify-self: center;
   }
-  /* Full-day lunch + dinner sections on portrait tablet -> crisp 2-col per section, ZERO scroll! */
-  .day-meal-row,
-  .day-meal-row.row-2,
-  .day-meal-row.row-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 9px;
+  /* Full-day lunch + dinner big-card rows on portrait tablet -> crisp 3-col per section, ZERO scroll! */
+  .day-meal-band {
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    gap: 6px;
   }
-  .plate-gallery.count-many .plate-frame {
-    width: clamp(68px, 8.8dvh, 92px);
-    height: clamp(68px, 8.8dvh, 92px);
+  .day-band-rail {
+    width: auto;
+    flex-direction: row;
+    padding: 4px 14px;
+    border-radius: 999px;
+    gap: 8px;
+  }
+  .day-rail-title {
+    writing-mode: horizontal-tb;
+    letter-spacing: 0.04em;
+    font-size: 13.5px;
+  }
+  .day-rail-sub {
+    font-size: 11.5px;
+  }
+  .day-band-cards {
+    grid-template-columns: repeat(3, min(230px, 23dvh, calc((100vw - 64px) / 3)));
+    gap: 10px;
+  }
+  .day-band-cards.cols-2 {
+    grid-template-columns: repeat(2, min(248px, 24dvh, calc((100vw - 56px) / 2)));
+  }
+  .day-band-cards.cols-4 {
+    grid-template-columns: repeat(4, min(176px, 21dvh, calc((100vw - 64px) / 4)));
+    gap: 8px;
   }
   .liquid-dock {
     border-radius: 24px;
@@ -1466,46 +1603,73 @@ html, body {
     width: clamp(68px, 10.8dvh, 88px);
     height: clamp(68px, 10.8dvh, 88px);
   }
-  /* Mobile portrait full-day -> compact 2-column rows under ☀️午餐 / 🌙晚餐 */
-  .day-meal-row,
-  .day-meal-row.row-2,
-  .day-meal-row.row-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Mobile portrait full-day -> 3-column vertical big-photo cards under ☀️午餐 / 🌙晚餐, ZERO scroll! */
+  .plate-gallery.day-gallery {
     gap: 7px;
   }
-  .day-meal-badge {
-    font-size: 11px;
-    padding: 2px 9px;
+  .day-meal-band {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: 5px;
   }
-  .plate-gallery.count-many {
-    gap: 7px;
-  }
-  .plate-gallery.count-many .glass-card {
+  .day-band-rail {
+    width: fit-content;
     flex-direction: row;
-    padding: 5px 7px 5px 5px;
-    gap: 7px;
+    padding: 3px 11px;
+    border-radius: 999px;
+    gap: 6px;
+  }
+  .day-rail-icon {
+    font-size: 13px;
+  }
+  .day-rail-title {
+    writing-mode: horizontal-tb;
+    letter-spacing: 0.02em;
+    font-size: 12px;
+  }
+  .day-rail-sub {
+    font-size: 10.5px;
+  }
+  .day-band-cards,
+  .day-band-cards.cols-4 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .day-band-cards.cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .plate-gallery.day-gallery .glass-card {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 5px;
+    gap: 5px;
     border-radius: 14px;
   }
-  .plate-gallery.count-many .plate-frame {
-    width: clamp(46px, 6.8dvh, 58px);
-    height: clamp(46px, 6.8dvh, 58px);
+  .plate-gallery.day-gallery .plate-frame {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
     border-radius: 10px;
   }
-  .plate-gallery.count-many .float-tag,
-  .plate-gallery.count-many .card-sub {
+  .plate-gallery.day-gallery .float-tag {
     display: none;
   }
-  .plate-gallery.count-many .card-dish-name {
-    font-size: 13.5px;
+  .plate-gallery.day-gallery .card-dish-name {
+    font-size: 12px;
+    text-align: center;
   }
-  .plate-gallery.count-many .card-controls {
+  .plate-gallery.day-gallery .card-controls {
     gap: 3px;
   }
-  .plate-gallery.count-many .glass-mini-btn {
+  .plate-gallery.day-gallery .glass-mini-btn {
     padding: 4px 2px;
-    font-size: 10px;
-    gap: 1px;
-    border-radius: 8px;
+    font-size: 11px;
+    border-radius: 7px;
+  }
+  .plate-gallery.day-gallery .glass-mini-btn .btn-txt {
+    display: none;
   }
   .picker-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

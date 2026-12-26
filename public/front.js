@@ -370,14 +370,14 @@
         </div>
 
         <div class="card-controls">
-          <button type="button" class="glass-mini-btn ${entry.locked ? 'active-lock' : ''}" data-action="lock" data-idx="${idx}">
-            ${entry.locked ? '🔒已锁' : '🔓锁住'}
+          <button type="button" class="glass-mini-btn ${entry.locked ? 'active-lock' : ''}" data-action="lock" data-idx="${idx}" title="${entry.locked ? '取消锁定' : '锁住这道菜'}">
+            <span>${entry.locked ? '🔒' : '🔓'}</span><span class="btn-txt">${entry.locked ? '已锁' : '锁住'}</span>
           </button>
-          <button type="button" class="glass-mini-btn" data-action="reroll" data-idx="${idx}">
-            🔄换菜
+          <button type="button" class="glass-mini-btn" data-action="reroll" data-idx="${idx}" title="单换这道菜">
+            <span>🔄</span><span class="btn-txt">换菜</span>
           </button>
-          <button type="button" class="glass-mini-btn" data-action="pick" data-idx="${idx}">
-            👆自选
+          <button type="button" class="glass-mini-btn" data-action="pick" data-idx="${idx}" title="自己挑菜替换">
+            <span>👆</span><span class="btn-txt">自选</span>
           </button>
         </div>
       </div>
@@ -421,13 +421,13 @@
     shell.classList.toggle('allow-scroll', len > 7);
 
     if (isDayGrouped) {
-      stage.className = 'plate-gallery count-many';
+      stage.className = 'plate-gallery day-gallery';
       const lunchPairs = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart !== 'dinner');
       const dinnerPairs = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart === 'dinner');
 
-      const buildSection = (badge, pairs) => {
+      const buildBand = (icon, title, tone, pairs) => {
         if (!pairs.length) return '';
-        const rowCls = pairs.length <= 2 ? 'row-2' : pairs.length >= 4 ? 'row-4' : '';
+        const colCls = pairs.length <= 2 ? 'cols-2' : pairs.length >= 4 ? 'cols-4' : 'cols-3';
         const summary = summarizePart(pairs.map((p) => p.entry));
         const cardsHtml = pairs
           .map(({ entry, idx }) => {
@@ -438,17 +438,18 @@
           })
           .join('');
         return `
-          <div class="day-meal-section">
-            <div class="day-meal-head">
-              <span class="day-meal-badge">${badge}</span>
-              <span class="day-meal-sub">${escapeHtml(summary)} · 共 ${pairs.length} 道</span>
+          <div class="day-meal-band tone-${tone}">
+            <div class="day-band-rail">
+              <span class="day-rail-icon" aria-hidden="true">${icon}</span>
+              <span class="day-rail-title">${title}</span>
+              <span class="day-rail-sub">${escapeHtml(summary)}</span>
             </div>
-            <div class="day-meal-row ${rowCls}">${cardsHtml}</div>
+            <div class="day-band-cards ${colCls}">${cardsHtml}</div>
           </div>
         `;
       };
 
-      stage.innerHTML = buildSection('☀️ 午餐', lunchPairs) + buildSection('🌙 晚餐', dinnerPairs);
+      stage.innerHTML = buildBand('☀️', '午餐', 'lunch', lunchPairs) + buildBand('🌙', '晚餐', 'dinner', dinnerPairs);
       return;
     }
 
@@ -865,6 +866,22 @@
     return lines;
   }
 
+  function fitFont(ctx, text, maxW, maxPx, minPx, fontTpl) {
+    for (let px = maxPx; px >= minPx; px -= 2) {
+      ctx.font = fontTpl(px);
+      if (ctx.measureText(text).width <= maxW) return px;
+    }
+    ctx.font = fontTpl(minPx);
+    return minPx;
+  }
+
+  function truncateCanvasText(ctx, text, maxW) {
+    if (ctx.measureText(text).width <= maxW) return text;
+    let s = text;
+    while (s.length > 1 && ctx.measureText(`${s}…`).width > maxW) s = s.slice(0, -1);
+    return `${s}…`;
+  }
+
   async function generateMenuPoster() {
     const items = curMenu();
     if (!items.length) return;
@@ -874,26 +891,52 @@
 
     const count = items.length;
     const isDay = state.mode === 'day';
+    const hasMealParts = isDay && items.some((x) => x.mealPart === 'lunch' || x.mealPart === 'dinner');
     const groceries = isDay ? collectMergedGroceries(items) : [];
     const W = 1080;
-    const padX = 68;
-    const headerH = 264;
-    const useGrid = count >= 4;
-    const rowH = 264;
-    const rowGap = 24;
-    const cardW = (W - padX * 2 - 24) / 2;
-    const cardH = cardW + 116;
-    const gridRows = Math.ceil(count / 2);
+    const padX = 56;
+    const headerH = 236;
+    const groceryBoxH = groceries.length ? 156 : 0;
+    const footerH = 106 + groceryBoxH;
 
-    const contentH = useGrid
-      ? gridRows * cardH + (gridRows - 1) * 24
-      : count * rowH + (count - 1) * rowGap;
+    let contentH = 0;
+    let daySections = [];
+    const useGrid = !hasMealParts && count >= 4;
+    const rowH = 248;
+    const rowGap = 22;
+    const gridCardW = (W - padX * 2 - 24) / 2;
+    const gridCardH = gridCardW + 108;
 
-    // Extra grocery summary strip in Full-Day mode!
-    const groceryBoxH = groceries.length ? 168 : 0;
-    const footerH = 120 + groceryBoxH;
+    if (hasMealParts) {
+      const lunch = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart !== 'dinner');
+      const dinner = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart === 'dinner');
+      daySections = [
+        lunch.length ? { label: '☀️ 午餐', summary: summarizePart(lunch.map((x) => x.entry)), pairs: lunch } : null,
+        dinner.length ? { label: '🌙 晚餐', summary: summarizePart(dinner.map((x) => x.entry)), pairs: dinner } : null,
+      ].filter(Boolean);
+
+      daySections.forEach((sec, si) => {
+        const cols = sec.pairs.length <= 2 ? 2 : sec.pairs.length >= 4 ? 4 : 3;
+        const gap = cols === 4 ? 16 : 20;
+        const cw = Math.min(cols === 2 ? 410 : 320, (W - padX * 2 - gap * (cols - 1)) / cols);
+        const ch = cw + 96;
+        const rows = Math.ceil(sec.pairs.length / cols);
+        sec.cols = cols;
+        sec.gap = gap;
+        sec.cw = cw;
+        sec.ch = ch;
+        sec.secHeadH = 54;
+        sec.height = sec.secHeadH + rows * ch + (rows - 1) * gap;
+        contentH += sec.height + (si > 0 ? 32 : 0);
+      });
+    } else if (useGrid) {
+      const gridRows = Math.ceil(count / 2);
+      contentH = gridRows * gridCardH + (gridRows - 1) * 24;
+    } else {
+      contentH = count * rowH + (count - 1) * rowGap;
+    }
+
     const H = headerH + contentH + footerH;
-
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -917,46 +960,112 @@
     const pillText = `家味 · ${formatTodayDate()}`;
     ctx.font = '500 22px -apple-system, "Noto Sans SC", sans-serif';
     const pw = ctx.measureText(pillText).width + 44;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-    roundRectPath(ctx, (W - pw) / 2, 66, pw, 44, 22);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+    roundRectPath(ctx, (W - pw) / 2, 54, pw, 42, 21);
     ctx.fill();
     ctx.fillStyle = '#5F544A';
-    ctx.fillText(pillText, W / 2, 89);
+    ctx.fillText(pillText, W / 2, 76);
 
     ctx.fillStyle = '#1C1815';
-    ctx.font = '700 48px "Noto Serif SC", "Songti SC", serif';
-    ctx.fillText(isDay ? '今日全天菜单' : '今日推荐菜单', W / 2, 162);
+    ctx.font = '700 46px "Noto Serif SC", "Songti SC", serif';
+    ctx.fillText(isDay ? '今日全天菜单' : '今日推荐菜单', W / 2, 144);
 
     ctx.fillStyle = '#7C7064';
-    ctx.font = '500 23px -apple-system, "Noto Sans SC", sans-serif';
-    ctx.fillText(`${getComboLabel()}  ·  共 ${count} 道`, W / 2, 214);
+    ctx.font = '500 22px -apple-system, "Noto Sans SC", sans-serif';
+    ctx.fillText(`${getComboLabel()}  ·  共 ${count} 道`, W / 2, 194);
 
     const loadedImgs = await Promise.all(items.map((x) => loadImage(coverSrc(x.dish))));
 
-    if (useGrid) {
+    if (hasMealParts) {
+      let curY = headerH;
+      daySections.forEach((sec, si) => {
+        if (si > 0) curY += 32;
+
+        // Section header pill: ☀️ 午餐 / 🌙 晚餐
+        ctx.textAlign = 'left';
+        ctx.font = '700 24px -apple-system, "Noto Sans SC", sans-serif';
+        const bw = ctx.measureText(sec.label).width + 34;
+        ctx.fillStyle = 'rgba(255, 253, 249, 0.90)';
+        roundRectPath(ctx, padX, curY, bw, 40, 20);
+        ctx.fill();
+        ctx.fillStyle = '#1C1815';
+        ctx.fillText(sec.label, padX + 17, curY + 21);
+
+        ctx.fillStyle = '#7C7064';
+        ctx.font = '500 20px -apple-system, "Noto Sans SC", sans-serif';
+        ctx.fillText(`${sec.summary} · 共 ${sec.pairs.length} 道`, padX + bw + 14, curY + 21);
+
+        const rowTop = curY + sec.secHeadH;
+        const rowTotalW = sec.cols * sec.cw + (sec.cols - 1) * sec.gap;
+        const startX = (W - rowTotalW) / 2;
+
+        sec.pairs.forEach(({ entry, idx }, pi) => {
+          const d = entry.dish;
+          const r = Math.floor(pi / sec.cols);
+          const c = pi % sec.cols;
+          const x = startX + c * (sec.cw + sec.gap);
+          const y = rowTop + r * (sec.ch + sec.gap);
+
+          ctx.save();
+          ctx.fillStyle = 'rgba(255, 253, 250, 0.90)';
+          ctx.shadowColor = 'rgba(34, 24, 14, 0.08)';
+          ctx.shadowBlur = 22;
+          ctx.shadowOffsetY = 8;
+          roundRectPath(ctx, x, y, sec.cw, sec.ch, 24);
+          ctx.fill();
+          ctx.restore();
+
+          const imgPad = 14;
+          const imgSide = sec.cw - imgPad * 2;
+          const im = loadedImgs[idx];
+          if (im) {
+            ctx.save();
+            roundRectPath(ctx, x + imgPad, y + imgPad, imgSide, imgSide, 18);
+            ctx.clip();
+            const scale = Math.max(imgSide / im.width, imgSide / im.height);
+            const sw = im.width * scale;
+            const sh = im.height * scale;
+            ctx.drawImage(im, x + imgPad + (imgSide - sw) / 2, y + imgPad + (imgSide - sh) / 2, sw, sh);
+            ctx.restore();
+          }
+
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#1C1815';
+          fitFont(ctx, d.name, sec.cw - 24, sec.cols >= 4 ? 23 : 27, 18, (px) => `700 ${px}px "Noto Serif SC", serif`);
+          ctx.fillText(truncateCanvasText(ctx, d.name, sec.cw - 24), x + sec.cw / 2, y + imgPad + imgSide + 34);
+
+          ctx.fillStyle = '#7C7064';
+          ctx.font = '400 17px -apple-system, "Noto Sans SC", sans-serif';
+          const subLine = `${d.category} · ${(d.mainIngredients || []).slice(0, 2).join('/') || '家常风味'}`;
+          ctx.fillText(truncateCanvasText(ctx, subLine, sec.cw - 24), x + sec.cw / 2, y + imgPad + imgSide + 68);
+        });
+
+        curY += sec.height;
+      });
+    } else if (useGrid) {
       items.forEach((entry, i) => {
         const d = entry.dish;
         const r = Math.floor(i / 2);
         const c = i % 2;
         const isLastOdd = count % 2 === 1 && i === count - 1;
-        const x = isLastOdd ? (W - cardW) / 2 : padX + c * (cardW + 24);
-        const y = headerH + r * (cardH + 24);
+        const x = isLastOdd ? (W - gridCardW) / 2 : padX + c * (gridCardW + 24);
+        const y = headerH + r * (gridCardH + 24);
 
         ctx.save();
-        ctx.fillStyle = 'rgba(255, 253, 250, 0.86)';
+        ctx.fillStyle = 'rgba(255, 253, 250, 0.88)';
         ctx.shadowColor = 'rgba(34, 24, 14, 0.08)';
-        ctx.shadowBlur = 26;
-        ctx.shadowOffsetY = 10;
-        roundRectPath(ctx, x, y, cardW, cardH, 30);
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 9;
+        roundRectPath(ctx, x, y, gridCardW, gridCardH, 28);
         ctx.fill();
         ctx.restore();
 
         const imgPad = 18;
-        const imgSide = cardW - imgPad * 2;
+        const imgSide = gridCardW - imgPad * 2;
         const im = loadedImgs[i];
         if (im) {
           ctx.save();
-          roundRectPath(ctx, x + imgPad, y + imgPad, imgSide, imgSide, 22);
+          roundRectPath(ctx, x + imgPad, y + imgPad, imgSide, imgSide, 20);
           ctx.clip();
           const scale = Math.max(imgSide / im.width, imgSide / im.height);
           const sw = im.width * scale;
@@ -967,17 +1076,13 @@
 
         ctx.textAlign = 'center';
         ctx.fillStyle = '#1C1815';
-        ctx.font = '700 30px "Noto Serif SC", serif';
-        const mealPrefix = entry.mealPart === 'lunch' ? '☀️午 · ' : entry.mealPart === 'dinner' ? '🌙晚 · ' : '';
-        ctx.fillText(d.name, x + cardW / 2, y + imgPad + imgSide + 42);
+        fitFont(ctx, d.name, gridCardW - 28, 30, 22, (px) => `700 ${px}px "Noto Serif SC", serif`);
+        ctx.fillText(truncateCanvasText(ctx, d.name, gridCardW - 28), x + gridCardW / 2, y + imgPad + imgSide + 40);
 
         ctx.fillStyle = '#7C7064';
         ctx.font = '400 19px -apple-system, "Noto Sans SC", sans-serif';
-        ctx.fillText(
-          `${mealPrefix}${d.category} · ${(d.mainIngredients || []).slice(0, 2).join(' / ') || '家常风味'}`,
-          x + cardW / 2,
-          y + imgPad + imgSide + 80
-        );
+        const subLine = `${d.category} · ${(d.mainIngredients || []).slice(0, 2).join(' / ') || '家常风味'}`;
+        ctx.fillText(truncateCanvasText(ctx, subLine, gridCardW - 28), x + gridCardW / 2, y + imgPad + imgSide + 76);
       });
     } else {
       items.forEach((entry, i) => {
@@ -987,70 +1092,71 @@
         const w = W - padX * 2;
 
         ctx.save();
-        ctx.fillStyle = 'rgba(255, 253, 250, 0.86)';
+        ctx.fillStyle = 'rgba(255, 253, 250, 0.88)';
         ctx.shadowColor = 'rgba(34, 24, 14, 0.08)';
-        ctx.shadowBlur = 26;
-        ctx.shadowOffsetY = 10;
-        roundRectPath(ctx, x, y, w, rowH, 30);
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 9;
+        roundRectPath(ctx, x, y, w, rowH, 28);
         ctx.fill();
         ctx.restore();
 
-        const imgSide = rowH - 36;
+        const imgSide = rowH - 34;
         const im = loadedImgs[i];
         if (im) {
           ctx.save();
-          roundRectPath(ctx, x + 18, y + 18, imgSide, imgSide, 22);
+          roundRectPath(ctx, x + 17, y + 17, imgSide, imgSide, 20);
           ctx.clip();
           const scale = Math.max(imgSide / im.width, imgSide / im.height);
           const sw = im.width * scale;
           const sh = im.height * scale;
-          ctx.drawImage(im, x + 18 + (imgSide - sw) / 2, y + 18 + (imgSide - sh) / 2, sw, sh);
+          ctx.drawImage(im, x + 17 + (imgSide - sw) / 2, y + 17 + (imgSide - sh) / 2, sw, sh);
           ctx.restore();
         }
 
-        const tx = x + 18 + imgSide + 34;
+        const tx = x + 17 + imgSide + 32;
+        const maxTextW = x + w - tx - 26;
         ctx.textAlign = 'left';
 
         const badgeText = isHeartyDish(d) ? `${d.category} · 硬菜` : d.category;
         ctx.font = '600 19px -apple-system, "Noto Sans SC", sans-serif';
         const bw = ctx.measureText(badgeText).width + 26;
         ctx.fillStyle = d.category === '素菜' ? 'rgba(47, 122, 77, 0.12)' : 'rgba(200, 75, 49, 0.11)';
-        roundRectPath(ctx, tx, y + 48, bw, 34, 17);
+        roundRectPath(ctx, tx, y + 42, bw, 34, 17);
         ctx.fill();
         ctx.fillStyle = d.category === '素菜' ? '#24633D' : '#9F321B';
-        ctx.fillText(badgeText, tx + 13, y + 66);
+        ctx.fillText(badgeText, tx + 13, y + 60);
 
         ctx.fillStyle = '#1C1815';
-        ctx.font = '700 38px "Noto Serif SC", serif';
-        ctx.fillText(d.name, tx, y + 132);
+        fitFont(ctx, d.name, maxTextW, 38, 26, (px) => `700 ${px}px "Noto Serif SC", serif`);
+        ctx.fillText(truncateCanvasText(ctx, d.name, maxTextW), tx, y + 124);
 
         const mains = (d.mainIngredients || []).slice(0, 4).join('、');
         ctx.fillStyle = '#5F544A';
         ctx.font = '400 21px -apple-system, "Noto Sans SC", sans-serif';
-        ctx.fillText(mains ? `主料：${mains}` : '自家私房拿手菜', tx, y + 182);
+        ctx.fillText(truncateCanvasText(ctx, mains ? `主料：${mains}` : '自家私房拿手菜', maxTextW), tx, y + 172);
 
         ctx.fillStyle = '#8F8378';
         ctx.font = '400 19px -apple-system, "Noto Sans SC", sans-serif';
-        ctx.fillText(`做过 ${d.timesCooked || 1} 次 · ${formatRelativeDate(d.lastCookedAt)}`, tx, y + 220);
+        ctx.fillText(`做过 ${d.timesCooked || 1} 次 · ${formatRelativeDate(d.lastCookedAt)}`, tx, y + 208);
       });
     }
 
     // Full-day merged grocery strip!
     if (groceries.length) {
-      const gy = headerH + contentH + 28;
-      ctx.fillStyle = 'rgba(255, 253, 250, 0.86)';
-      roundRectPath(ctx, padX, gy, W - padX * 2, 134, 24);
+      const gy = headerH + contentH + 24;
+      ctx.fillStyle = 'rgba(255, 253, 250, 0.88)';
+      roundRectPath(ctx, padX, gy, W - padX * 2, 128, 22);
       ctx.fill();
 
       ctx.textAlign = 'left';
       ctx.fillStyle = '#C84B31';
       ctx.font = '700 21px -apple-system, "Noto Sans SC", sans-serif';
-      ctx.fillText('🛒 今日买菜主料汇总（已自动去重）', padX + 26, gy + 36);
+      ctx.fillText('🛒 今日买菜主料汇总（已自动去重）', padX + 24, gy + 34);
 
       ctx.fillStyle = '#4A4038';
       ctx.font = '400 20px -apple-system, "Noto Sans SC", sans-serif';
-      const lines = wrapLines(ctx, groceries.join('、'), W - padX * 2 - 52).slice(0, 2);
-      lines.forEach((ln, li) => ctx.fillText(ln, padX + 26, gy + 74 + li * 30));
+      const lines = wrapLines(ctx, groceries.join('、'), W - padX * 2 - 48).slice(0, 2);
+      lines.forEach((ln, li) => ctx.fillText(ln, padX + 24, gy + 70 + li * 30));
     }
 
     ctx.textAlign = 'center';
