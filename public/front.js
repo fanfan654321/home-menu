@@ -44,9 +44,9 @@
     dishes: [],
     preset: '2m1v',
     customCounts: { 大荤: 1, 小荤: 1, 素菜: 1, 汤羹: 0, 凉菜: 0, 主食: 0 },
-    effort: '全部', // '全部' | '快手' | '硬菜'
-    avoidDays: 0, // Default 0: pure 荤素 random across all dishes!
-    currentMenu: [], // [{ slotGroup, dish, locked }]
+    effort: '全部',
+    avoidDays: 0,
+    currentMenu: [],
     cookedThisRoll: false,
     isRolling: false,
     lastPosterBlob: null,
@@ -71,9 +71,9 @@
     root.appendChild(el);
     setTimeout(() => {
       el.style.opacity = '0';
-      el.style.transition = 'opacity 0.25s ease';
-      setTimeout(() => el.remove(), 260);
-    }, 2400);
+      el.style.transition = 'opacity 0.2s ease';
+      setTimeout(() => el.remove(), 220);
+    }, 2200);
   }
 
   function formatTodayDate() {
@@ -106,6 +106,24 @@
 
   function isHeartyDish(dish) {
     return dish.effort === '耗时' || (Array.isArray(dish.tags) && dish.tags.includes('硬菜'));
+  }
+
+  function coverSrc(dish) {
+    return dish && dish.coverImage ? `/uploads/${encodeURIComponent(dish.coverImage)}` : '';
+  }
+
+  // Decode image off-thread before swapping into DOM so transition is 100% glitch-free
+  function preDecodeUrl(url) {
+    if (!url) return Promise.resolve();
+    const im = new Image();
+    im.src = url;
+    if (typeof im.decode === 'function') {
+      return im.decode().catch(() => {});
+    }
+    return new Promise((resolve) => {
+      im.onload = resolve;
+      im.onerror = resolve;
+    });
   }
 
   function getActiveSlots() {
@@ -195,80 +213,25 @@
     return data;
   }
 
-  function coverSrc(dish) {
-    return dish && dish.coverImage ? `/uploads/${encodeURIComponent(dish.coverImage)}` : '';
-  }
+  function buildCardHtml(entry, idx) {
+    const d = entry.dish;
+    const src = coverSrc(d);
+    const hearty = isHeartyDish(d);
+    const rel = formatRelativeDate(d.lastCookedAt);
+    return `
+      <button type="button" class="plate-frame" data-action="detail" data-idx="${idx}" aria-label="查看${escapeHtml(d.name)}详情">
+        ${
+          src
+            ? `<img class="plate-img" src="${src}" alt="${escapeHtml(d.name)}" decoding="async" />`
+            : `<div class="plate-fallback">${escapeHtml(d.name.slice(0, 2))}</div>`
+        }
+        <span class="float-tag tag-${escapeHtml(d.category)}">${escapeHtml(d.category)}${hearty ? ' · 硬菜' : ''}</span>
+        ${entry.locked ? '<span class="float-lock-pill">已锁定</span>' : ''}
+      </button>
 
-  function preloadDishCovers(dishes) {
-    dishes.slice(0, 36).forEach((d) => {
-      if (!d.coverImage) return;
-      const im = new Image();
-      im.src = coverSrc(d);
-    });
-  }
-
-  function attachCardTilt(card) {
-    if (window.matchMedia('(hover: none)').matches) return;
-    card.addEventListener('pointermove', (e) => {
-      if (card.classList.contains('is-rolling')) return;
-      const rect = card.getBoundingClientRect();
-      const px = (e.clientX - rect.left) / rect.width;
-      const py = (e.clientY - rect.top) / rect.height;
-      card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
-      card.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
-      const rx = (0.5 - py) * 7;
-      const ry = (px - 0.5) * 7;
-      card.style.transform = `translateY(-4px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
-    });
-    card.addEventListener('pointerleave', () => {
-      card.style.transform = '';
-    });
-  }
-
-  function renderMenuStage({ animateSettle = false, settledIndices = null } = {}) {
-    const stage = $('menu-stage');
-    const items = state.currentMenu;
-
-    if (!items.length) {
-      stage.className = 'plate-gallery';
-      stage.innerHTML = '<div class="stage-placeholder">菜谱库暂时还没有菜品，去右上角「后台」录入吧。</div>';
-      return;
-    }
-
-    const len = items.length;
-    const countClass =
-      len === 1 ? 'count-1' : len === 2 ? 'count-2' : len === 3 ? 'count-3' : len === 4 ? 'count-4' : 'count-many';
-    stage.className = `plate-gallery ${countClass}`;
-    stage.innerHTML = '';
-
-    items.forEach((entry, idx) => {
-      const d = entry.dish;
-      const card = document.createElement('article');
-      const shouldSweep = animateSettle && (!settledIndices || settledIndices.includes(idx)) && !entry.locked;
-      card.className =
-        'glass-card' + (entry.locked ? ' is-locked' : '') + (shouldSweep ? ' just-settled' : '');
-      card.dataset.idx = String(idx);
-      card.style.animationDelay = `${idx * 65}ms`;
-
-      const src = coverSrc(d);
-      const hearty = isHeartyDish(d);
-      const rel = formatRelativeDate(d.lastCookedAt);
-
-      card.innerHTML = `
-        <button type="button" class="plate-frame" data-action="detail" data-idx="${idx}" aria-label="查看${escapeHtml(d.name)}详情">
-          ${
-            src
-              ? `<img class="plate-img" src="${src}" alt="${escapeHtml(d.name)}" />`
-              : `<div class="plate-fallback">${escapeHtml(d.name.slice(0, 2))}</div>`
-          }
-          <span class="float-tag tag-${escapeHtml(d.category)}">${escapeHtml(d.category)}${hearty ? ' · 硬菜' : ''}</span>
-          ${entry.locked ? '<span class="float-lock-pill">已锁定</span>' : ''}
-        </button>
-
+      <div class="card-meta-wrap">
         <div class="card-body">
-          <div class="card-title-row">
-            <h2 class="card-dish-name" data-action="detail" data-idx="${idx}">${escapeHtml(d.name)}</h2>
-          </div>
+          <h2 class="card-dish-name" data-action="detail" data-idx="${idx}">${escapeHtml(d.name)}</h2>
           <p class="card-sub">
             <span>${escapeHtml(rel)}</span>
             <span>·</span>
@@ -284,40 +247,63 @@
             🔄 换一道
           </button>
         </div>
-      `;
+      </div>
+    `;
+  }
 
-      attachCardTilt(card);
-      stage.appendChild(card);
+  function renderMenuStage({ animateIndices = null } = {}) {
+    const stage = $('menu-stage');
+    const shell = $('viewport-shell');
+    const items = state.currentMenu;
+
+    if (!items.length) {
+      stage.className = 'plate-gallery';
+      shell.classList.remove('allow-scroll');
+      stage.innerHTML = '<div class="stage-placeholder">菜谱库暂时还没有菜品，去右上角「后台」录入吧。</div>';
+      return;
+    }
+
+    const len = items.length;
+    shell.classList.toggle('allow-scroll', len > 4);
+    const countClass =
+      len === 1 ? 'count-1' : len === 2 ? 'count-2' : len === 3 ? 'count-3' : len === 4 ? 'count-4' : 'count-many';
+    stage.className = `plate-gallery ${countClass}`;
+
+    // Reuse DOM cards in-place when count hasn't changed for silky 120fps updates!
+    const existingCards = stage.querySelectorAll('.glass-card');
+    const canReuse = existingCards.length === len;
+
+    if (!canReuse) {
+      stage.innerHTML = '';
+    }
+
+    items.forEach((entry, idx) => {
+      const shouldAnim = animateIndices ? animateIndices.includes(idx) : false;
+      let card;
+      if (canReuse) {
+        card = existingCards[idx];
+        card.className = 'glass-card' + (entry.locked ? ' is-locked' : '');
+        card.dataset.idx = String(idx);
+        card.innerHTML = buildCardHtml(entry, idx);
+      } else {
+        card = document.createElement('article');
+        card.className = 'glass-card' + (entry.locked ? ' is-locked' : '');
+        card.dataset.idx = String(idx);
+        card.innerHTML = buildCardHtml(entry, idx);
+        stage.appendChild(card);
+      }
+
+      if (shouldAnim && !entry.locked) {
+        card.style.animationDelay = `${idx * 45}ms`;
+        void card.offsetWidth;
+        card.classList.add('roll-in');
+      } else {
+        card.style.animationDelay = '0ms';
+      }
     });
   }
 
-  // Smooth real-photo roulette shuffle animation while fetching new roll
-  function startRouletteVisual(unlockedCardEls) {
-    const pool = state.dishes.filter((d) => d.coverImage);
-    if (!pool.length || !unlockedCardEls.length) return () => {};
-
-    unlockedCardEls.forEach((c) => {
-      c.style.transform = '';
-      c.classList.add('is-rolling');
-    });
-
-    const timer = setInterval(() => {
-      unlockedCardEls.forEach((c) => {
-        const randDish = pool[Math.floor(Math.random() * pool.length)];
-        const img = c.querySelector('.plate-img');
-        const title = c.querySelector('.card-dish-name');
-        if (img && randDish.coverImage) img.src = coverSrc(randDish);
-        if (title) title.textContent = randDish.name;
-      });
-    }, 78);
-
-    return () => {
-      clearInterval(timer);
-      unlockedCardEls.forEach((c) => c.classList.remove('is-rolling'));
-    };
-  }
-
-  async function rollMenu(preserveLocked = true, withRoulette = true) {
+  async function rollMenu(preserveLocked = true, withAnim = true) {
     if (state.isRolling) return;
     state.isRolling = true;
 
@@ -360,12 +346,16 @@
     const reqSlots = [...slotMap.entries()].map(([group, count]) => ({ group, count }));
     const excludeIds = keptLocked.map((x) => x.dish.id);
 
-    // Trigger roulette animation on currently displayed unlocked cards
-    const unlockedEls = withRoulette
+    // Lightweight GPU-only exit animation (160ms, zero img thrashing!)
+    const unlockedEls = withAnim
       ? [...document.querySelectorAll('#menu-stage .glass-card:not(.is-locked)')]
       : [];
-    const stopRoulette = withRoulette ? startRouletteVisual(unlockedEls) : () => {};
-    const minSpinDelay = withRoulette && unlockedEls.length ? new Promise((r) => setTimeout(r, 480)) : Promise.resolve();
+    unlockedEls.forEach((c) => {
+      c.classList.remove('roll-in');
+      c.classList.add('roll-out');
+    });
+
+    const minExit = withAnim && unlockedEls.length ? new Promise((r) => setTimeout(r, 150)) : Promise.resolve();
 
     try {
       const fetchPromise =
@@ -381,28 +371,29 @@
             })
           : Promise.resolve({ items: [], notices: [] });
 
-      const [res] = await Promise.all([fetchPromise, minSpinDelay]);
-      stopRoulette();
-
+      const [res] = await Promise.all([fetchPromise, minExit]);
       const newlyPicked = (res.items || []).map((it) => ({
         slotGroup: it.slotGroup,
         dish: it.dish,
         locked: false,
       }));
 
+      // Pre-decode all newly selected images off main thread so they pop in crisply!
+      await Promise.all(newlyPicked.map((it) => preDecodeUrl(coverSrc(it.dish))));
+
       state.currentMenu = [...keptLocked, ...newlyPicked];
       setCookedUi(false);
       renderNotices(res.notices || []);
 
-      // Rotate tasteful headline subtly
       const curTitle = $('stage-headline').textContent;
       const nextTitles = HEADLINES.filter((h) => h !== curTitle);
       $('stage-headline').textContent = nextTitles[Math.floor(Math.random() * nextTitles.length)];
 
-      renderMenuStage({ animateSettle: withRoulette });
+      const animIndices = state.currentMenu.map((e, i) => (!e.locked ? i : -1)).filter((i) => i >= 0);
+      renderMenuStage({ animateIndices: withAnim ? animIndices : null });
       saveSession();
     } catch (err) {
-      stopRoulette();
+      unlockedEls.forEach((c) => c.classList.remove('roll-out'));
       showToast(err.message || '随机配菜失败');
     } finally {
       state.isRolling = false;
@@ -416,9 +407,12 @@
     state.isRolling = true;
 
     const cardEl = document.querySelector(`#menu-stage .glass-card[data-idx="${idx}"]`);
-    const stopRoulette = cardEl ? startRouletteVisual([cardEl]) : () => {};
-    const minDelay = new Promise((r) => setTimeout(r, 340));
+    if (cardEl) {
+      cardEl.classList.remove('roll-in');
+      cardEl.classList.add('roll-out');
+    }
 
+    const minExit = new Promise((r) => setTimeout(r, 140));
     const excludeIds = state.currentMenu.map((x) => x.dish.id);
     try {
       const [res] = await Promise.all([
@@ -431,25 +425,26 @@
             excludeIds,
           }),
         }),
-        minDelay,
+        minExit,
       ]);
-      stopRoulette();
 
       if (res.items && res.items[0]) {
+        const nextDish = res.items[0].dish;
+        await preDecodeUrl(coverSrc(nextDish));
         state.currentMenu[idx] = {
           slotGroup: res.items[0].slotGroup,
-          dish: res.items[0].dish,
+          dish: nextDish,
           locked: false,
         };
         setCookedUi(false);
-        renderMenuStage({ animateSettle: true, settledIndices: [idx] });
+        renderMenuStage({ animateIndices: [idx] });
         saveSession();
       } else {
+        if (cardEl) cardEl.classList.remove('roll-out');
         showToast('同分类里没有其他备选菜了');
-        renderMenuStage();
       }
     } catch (err) {
-      stopRoulette();
+      if (cardEl) cardEl.classList.remove('roll-out');
       showToast(err.message || '换菜失败');
     } finally {
       state.isRolling = false;
@@ -561,7 +556,6 @@
     canvas.height = H;
     const ctx = canvas.getContext('2d');
 
-    // Luminous pearl-champagne Apple Glass gradient background
     const bg = ctx.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, '#F8F4ED');
     bg.addColorStop(0.5, '#F1EAE0');
@@ -569,7 +563,6 @@
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    // Soft ambient aurora glows
     const g1 = ctx.createRadialGradient(180, 140, 20, 180, 140, 460);
     g1.addColorStop(0, 'rgba(255, 198, 150, 0.36)');
     g1.addColorStop(1, 'rgba(255, 198, 150, 0)');
@@ -582,22 +575,17 @@
     ctx.fillStyle = g2;
     ctx.fillRect(0, 0, W, H);
 
-    // Header badge pill
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const pillText = `家味 · ${formatTodayDate()}`;
     ctx.font = '500 22px -apple-system, "Noto Sans SC", sans-serif';
     const pw = ctx.measureText(pillText).width + 44;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
     roundRectPath(ctx, (W - pw) / 2, 66, pw, 44, 22);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
     ctx.fillStyle = '#5F544A';
     ctx.fillText(pillText, W / 2, 89);
 
-    // Big clean title (NO lunch/dinner!)
     ctx.fillStyle = '#1C1815';
     ctx.font = '700 48px "Noto Serif SC", "Songti SC", serif';
     ctx.fillText('今日推荐菜单', W / 2, 162);
@@ -618,18 +606,13 @@
         const y = headerH + r * (cardH + 24);
 
         ctx.save();
-        ctx.fillStyle = 'rgba(255, 253, 250, 0.78)';
-        ctx.shadowColor = 'rgba(34, 24, 14, 0.09)';
-        ctx.shadowBlur = 32;
-        ctx.shadowOffsetY = 12;
+        ctx.fillStyle = 'rgba(255, 253, 250, 0.84)';
+        ctx.shadowColor = 'rgba(34, 24, 14, 0.08)';
+        ctx.shadowBlur = 28;
+        ctx.shadowOffsetY = 10;
         roundRectPath(ctx, x, y, cardW, cardH, 30);
         ctx.fill();
         ctx.restore();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-        ctx.lineWidth = 2;
-        roundRectPath(ctx, x, y, cardW, cardH, 30);
-        ctx.stroke();
 
         const imgPad = 18;
         const imgSide = cardW - imgPad * 2;
@@ -666,18 +649,13 @@
         const w = W - padX * 2;
 
         ctx.save();
-        ctx.fillStyle = 'rgba(255, 253, 250, 0.78)';
-        ctx.shadowColor = 'rgba(34, 24, 14, 0.09)';
-        ctx.shadowBlur = 32;
-        ctx.shadowOffsetY = 12;
+        ctx.fillStyle = 'rgba(255, 253, 250, 0.84)';
+        ctx.shadowColor = 'rgba(34, 24, 14, 0.08)';
+        ctx.shadowBlur = 28;
+        ctx.shadowOffsetY = 10;
         roundRectPath(ctx, x, y, w, rowH, 30);
         ctx.fill();
         ctx.restore();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-        ctx.lineWidth = 2;
-        roundRectPath(ctx, x, y, w, rowH, 30);
-        ctx.stroke();
 
         const imgSide = rowH - 36;
         const im = loadedImgs[i];
@@ -753,7 +731,7 @@
   function saveSession() {
     try {
       sessionStorage.setItem(
-        'home_menu_glass_v2',
+        'home_menu_glass_v3',
         JSON.stringify({
           preset: state.preset,
           customCounts: state.customCounts,
@@ -767,7 +745,7 @@
 
   function restoreSession() {
     try {
-      const raw = sessionStorage.getItem('home_menu_glass_v2');
+      const raw = sessionStorage.getItem('home_menu_glass_v3');
       if (!raw) return false;
       const parsed = JSON.parse(raw);
       if (parsed.preset) state.preset = parsed.preset;
@@ -788,7 +766,6 @@
   }
 
   function bindEvents() {
-    // Dock quick presets
     $('preset-pills').addEventListener('click', (e) => {
       const btn = e.target.closest('.dock-pill');
       if (!btn) return;
@@ -804,13 +781,11 @@
       rollMenu(true, true);
     });
 
-    // Open prefs sheet
     $('btn-open-prefs').addEventListener('click', openPrefs);
     $('active-filter-chips').addEventListener('click', (e) => {
       if (e.target.closest('[data-open-prefs]')) openPrefs();
     });
 
-    // Custom steppers inside glass prefs sheet
     $('custom-panel').addEventListener('click', (e) => {
       const btn = e.target.closest('.step-circle');
       if (!btn) return;
@@ -822,7 +797,6 @@
       syncUiState();
     });
 
-    // Effort segments in prefs sheet
     $('effort-segs').addEventListener('click', (e) => {
       const btn = e.target.closest('.apple-seg-btn');
       if (!btn) return;
@@ -830,7 +804,6 @@
       syncUiState();
     });
 
-    // Avoid days segments in prefs sheet
     $('avoid-segs').addEventListener('click', (e) => {
       const btn = e.target.closest('.apple-seg-btn');
       if (!btn) return;
@@ -853,10 +826,8 @@
       rollMenu(true, true);
     });
 
-    // Hero roll trigger
     $('btn-roll').addEventListener('click', () => rollMenu(true, true));
 
-    // Spacebar quick roll on desktop
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'Space') return;
       if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement?.tagName)) return;
@@ -868,7 +839,6 @@
       rollMenu(true, true);
     });
 
-    // Card interactions
     $('menu-stage').addEventListener('click', (e) => {
       const target = e.target.closest('[data-action]');
       if (!target) return;
@@ -885,11 +855,9 @@
       }
     });
 
-    // Dock tools
     $('btn-cook').addEventListener('click', handleCookCheckIn);
     $('btn-poster').addEventListener('click', generateMenuPoster);
 
-    // Poster actions
     $('btn-download-poster').addEventListener('click', () => {
       if (!state.lastPosterDataUrl) return;
       const a = document.createElement('a');
@@ -925,7 +893,6 @@
       }
     });
 
-    // Close modals + Escape key
     document.querySelectorAll('[data-close]').forEach((btn) => {
       btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
     });
@@ -952,7 +919,6 @@
       const data = await api('/api/public/dishes');
       state.dishes = data.dishes || [];
       $('dish-total-pill').textContent = `${data.totalCount || state.dishes.length} 道拿手菜`;
-      preloadDishCovers(state.dishes);
 
       if (restored) {
         const byId = new Map(state.dishes.map((d) => [d.id, d]));

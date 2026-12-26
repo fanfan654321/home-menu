@@ -5,27 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>家味 · 今天吃啥</title>
   <meta name="description" content="家庭私房菜大屏极简随机点菜台：按荤素搭配一键抽一桌，支持锁定单换、打卡与生成今日菜单海报。" />
-  <meta name="theme-color" content="#F5F0E8" />
+  <meta name="theme-color" content="#F4EFE7" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/front.css" />
 </head>
 <body>
-  <!-- Living Ambient Aurora Background -->
-  <div class="ambient-bg" aria-hidden="true">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
-    <div class="grain-layer"></div>
-  </div>
+  <!-- Static GPU-free luminous Apple light field (zero per-frame blur repaint) -->
+  <div class="ambient-bg" aria-hidden="true"></div>
 
-  <div class="viewport-shell">
+  <div class="viewport-shell" id="viewport-shell">
     <!-- Minimalist Floating Top Bar -->
     <header class="glass-topbar">
       <div class="topbar-left">
         <div class="brand-badge" aria-hidden="true">
-          <svg viewBox="0 0 28 28" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 28 28" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M9.5 8.5c0-1.6 1.2-2.2 1.2-3.8" />
             <path d="M14 7.5c0-1.6 1.2-2.2 1.2-3.8" />
             <path d="M18.5 8.5c0-1.6 1.2-2.2 1.2-3.8" />
@@ -44,7 +39,7 @@
       <div class="topbar-right">
         <div id="active-filter-chips" class="active-filter-chips"></div>
         <button type="button" id="btn-open-prefs" class="top-glass-btn" aria-haspopup="dialog" aria-controls="prefs-modal">
-          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3.5 6h9M15.5 6h1M3.5 14h2M8.5 14h8" />
             <circle cx="14" cy="6" r="1.8" />
             <circle cx="7" cy="14" r="1.8" />
@@ -52,7 +47,7 @@
           <span>搭配参数</span>
         </button>
         <a href="/admin" class="top-glass-btn top-glass-link" title="后台管理（需家庭密码）">
-          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="10" cy="10" r="2.6" />
             <path d="M10 2.8v1.8M10 15.4v1.8M2.8 10h1.8M15.4 10h1.8M4.9 4.9l1.3 1.3M13.8 13.8l1.3 1.3M15.1 4.9l-1.3 1.3M6.2 13.8l-1.3 1.3" />
           </svg>
@@ -61,7 +56,7 @@
       </div>
     </header>
 
-    <!-- Full-Screen Hero Stage -->
+    <!-- Single-Viewport Center Hero Stage -->
     <main class="hero-stage">
       <div class="stage-heading">
         <div class="stage-eyebrow">
@@ -74,8 +69,8 @@
 
       <div id="roll-notices" class="glass-notice hidden"></div>
 
-      <!-- Large Liquid-Glass Showcase Cards -->
-      <section id="menu-stage" class="plate-gallery" aria-live="polite" aria-label="随机推荐菜品">
+      <!-- Large Liquid-Glass Showcase Cards (fits 100% inside single viewport) -->
+      <section id="menu-stage" class="plate-gallery count-3" aria-live="polite" aria-label="随机推荐菜品">
         <div class="stage-placeholder">正在为你摆盘…</div>
       </section>
 
@@ -83,54 +78,50 @@
         <span class="desktop-kbd">按 <kbd>Space</kbd> 随时换一桌 · </span>点菜图看主料 · 满意的点「锁住」
       </p>
     </main>
-  </div>
 
-  <!-- Floating Apple Liquid Glass Control Dock -->
-  <div class="dock-anchor">
-    <nav class="liquid-dock" aria-label="点菜操作坞">
-      <!-- Quick Ratio Presets -->
-      <div class="dock-presets" id="preset-pills" role="group" aria-label="荤素搭配">
-        <button type="button" class="dock-pill active" data-preset="2m1v">2荤1素</button>
-        <button type="button" class="dock-pill" data-preset="1m1v1s">1荤1素1汤</button>
-        <button type="button" class="dock-pill" data-preset="2m1v1s">2荤1素1汤</button>
-        <button type="button" class="dock-pill" data-preset="3m1v">3荤1素</button>
-        <button type="button" class="dock-pill" data-preset="custom">自定义</button>
-      </div>
+    <!-- Dock Seated Cleanly Inside Viewport Bottom (Never Overlaps Cards, Zero Scrollbar) -->
+    <div class="dock-anchor">
+      <nav class="liquid-dock" aria-label="点菜操作坞">
+        <div class="dock-presets" id="preset-pills" role="group" aria-label="荤素搭配">
+          <button type="button" class="dock-pill active" data-preset="2m1v">2荤1素</button>
+          <button type="button" class="dock-pill" data-preset="1m1v1s">1荤1素1汤</button>
+          <button type="button" class="dock-pill" data-preset="2m1v1s">2荤1素1汤</button>
+          <button type="button" class="dock-pill" data-preset="3m1v">3荤1素</button>
+          <button type="button" class="dock-pill" data-preset="custom">自定义</button>
+        </div>
 
-      <div class="dock-divider" aria-hidden="true"></div>
+        <div class="dock-divider" aria-hidden="true"></div>
 
-      <!-- Hero Roll Trigger -->
-      <button type="button" id="btn-roll" class="hero-roll-btn">
-        <span class="hero-roll-glow" aria-hidden="true"></span>
-        <svg class="hero-roll-icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-          <path d="M3 3v5h5" />
-          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-          <path d="M16 16h5v5" />
-        </svg>
-        <span class="hero-roll-label">随机配一桌</span>
-      </button>
-
-      <div class="dock-divider" aria-hidden="true"></div>
-
-      <!-- Secondary Quick Actions -->
-      <div class="dock-tools">
-        <button type="button" id="btn-cook" class="dock-tool-btn" title="就吃这顿 · 打卡记录">
-          <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4.5 10.5l3.5 3.5 7.5-8" />
+        <button type="button" id="btn-roll" class="hero-roll-btn">
+          <svg class="hero-roll-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
           </svg>
-          <span id="btn-cook-label">就吃这顿</span>
+          <span class="hero-roll-label">随机配一桌</span>
         </button>
-        <button type="button" id="btn-poster" class="dock-tool-btn" title="生成今日菜单长图">
-          <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="14" height="14" rx="3" />
-            <circle cx="7.5" cy="7.5" r="1.2" />
-            <path d="M17 13l-3.8-3.8-4.7 4.7-1.8-1.8L3 15.8" />
-          </svg>
-          <span>菜单图</span>
-        </button>
-      </div>
-    </nav>
+
+        <div class="dock-divider" aria-hidden="true"></div>
+
+        <div class="dock-tools">
+          <button type="button" id="btn-cook" class="dock-tool-btn" title="就吃这顿 · 打卡记录">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4.5 10.5l3.5 3.5 7.5-8" />
+            </svg>
+            <span id="btn-cook-label">就吃这顿</span>
+          </button>
+          <button type="button" id="btn-poster" class="dock-tool-btn" title="生成今日菜单长图">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="14" height="14" rx="3" />
+              <circle cx="7.5" cy="7.5" r="1.2" />
+              <path d="M17 13l-3.8-3.8-4.7 4.7-1.8-1.8L3 15.8" />
+            </svg>
+            <span>菜单图</span>
+          </button>
+        </div>
+      </nav>
+    </div>
   </div>
 
   <!-- Apple Control-Center Style Parameters Sheet -->
@@ -144,7 +135,6 @@
         <button type="button" class="sheet-close" data-close="prefs-modal" aria-label="关闭">✕</button>
       </div>
 
-      <!-- Custom Ratio Grid -->
       <div class="prefs-section">
         <div class="prefs-section-head">
           <span class="prefs-label">自定义荤素道数</span>
@@ -202,7 +192,6 @@
         </div>
       </div>
 
-      <!-- Cooking Pace -->
       <div class="prefs-section">
         <div class="prefs-section-head">
           <span class="prefs-label">做饭节奏</span>
@@ -215,7 +204,6 @@
         </div>
       </div>
 
-      <!-- Anti-repeat -->
       <div class="prefs-section">
         <div class="prefs-section-head">
           <span class="prefs-label">防吃腻避重</span>
@@ -285,7 +273,6 @@
     </div>
   </div>
 
-  <!-- Toast -->
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
 
   <script src="/front.js"></script>
