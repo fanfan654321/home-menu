@@ -213,6 +213,37 @@ function checkPublicCookRateLimit(req) {
   return { allowed: true };
 }
 
+const HERO_FAMILIES = [
+  ['五花肉', /五花肉|扣肉|烧肉|红烧肉|猪颈肉|松板肉|白切.*肉/],
+  ['排骨', /排骨|子骨|肋排/],
+  ['鸡蛋', /鸡蛋|炒蛋|煎蛋|蒸蛋|蛋饼/],
+  ['酸菜', /酸菜|雪菜|咸菜/],
+  ['腊肠', /腊肠|腊肉|火腿肠/],
+  ['莲藕', /莲藕|藕片/],
+  ['萝卜干', /萝卜干|菜脯/],
+  ['豆制品', /豆腐|腐竹|豆干|千张/],
+  ['菌菇', /香菇|杏鲍菇|木耳|金针菇/],
+  ['鱼', /鱼(?!露)|草鱼|带鱼|鲈鱼/],
+  ['鸡', /鸡(?!蛋|精)|三黄鸡/],
+  ['鸭', /鸭(?!蛋)/],
+  ['虾', /虾/],
+  ['土豆', /土豆|马铃薯/],
+  ['茄子', /茄子/],
+  ['包菜', /包菜|圆白菜|卷心菜/],
+  ['豆芽', /豆芽/],
+  ['海藻', /紫菜|裙带菜|海带/],
+  ['肉丸', /肉丸|丸子/],
+];
+
+function getDishHeroFamilies(dish) {
+  const text = `${dish.name || ''} ${(dish.mainIngredients || []).join(' ')}`;
+  const fams = [];
+  for (const [key, rx] of HERO_FAMILIES) {
+    if (rx.test(text)) fams.push(key);
+  }
+  return fams;
+}
+
 function runRandomMeal(body) {
   const allDishes = store.listDishes();
   const slots = Array.isArray(body.slots) && body.slots.length
@@ -226,10 +257,18 @@ function runRandomMeal(body) {
   const ingredient = typeof body.ingredient === 'string' ? body.ingredient.trim().toLowerCase() : '';
   const usedIds = new Set(Array.isArray(body.excludeIds) ? body.excludeIds.map(Number) : []);
 
+  // Seed anti-clash families from already-locked/hand-picked dishes on the table
+  const usedFamilies = new Set();
+  for (const d of allDishes) {
+    if (usedIds.has(d.id)) {
+      for (const f of getDishHeroFamilies(d)) usedFamilies.add(f);
+    }
+  }
+
   const selected = [];
   const notices = new Set();
 
-  function filterCandidates(group, { useAvoid, useEffort, useIngredient }) {
+  function filterCandidates(group, { useAvoid, useEffort, useIngredient, useAntiClash }) {
     return allDishes.filter((d) => {
       if (usedIds.has(d.id)) return false;
       if (!matchesGroup(d, group)) return false;
@@ -239,6 +278,10 @@ function runRandomMeal(body) {
         const hay = [...d.mainIngredients, ...d.seasonings, d.name, ...d.aliases].join(' ').toLowerCase();
         if (!hay.includes(ingredient)) return false;
       }
+      if (useAntiClash && usedFamilies.size > 0) {
+        const fams = getDishHeroFamilies(d);
+        if (fams.some((f) => usedFamilies.has(f))) return false;
+      }
       return true;
     });
   }
@@ -247,26 +290,38 @@ function runRandomMeal(body) {
     const group = slot.group || '任意';
     const count = Math.min(8, Math.max(0, Number(slot.count) || 0));
     for (let i = 0; i < count; i++) {
-      // Progressive relaxation so user always gets a sensible dish if cookbook is still small
-      let pool = filterCandidates(group, { useAvoid: true, useEffort: true, useIngredient: Boolean(ingredient) });
+      // Progressive relaxation: try anti-clash first, silently relax if pool is tight
+      let pool = filterCandidates(group, { useAvoid: true, useEffort: true, useIngredient: Boolean(ingredient), useAntiClash: true });
+      if (!pool.length) {
+        pool = filterCandidates(group, { useAvoid: true, useEffort: true, useIngredient: Boolean(ingredient), useAntiClash: false });
+      }
       if (!pool.length && ingredient) {
-        pool = filterCandidates(group, { useAvoid: true, useEffort: true, useIngredient: false });
+        pool = filterCandidates(group, { useAvoid: true, useEffort: true, useIngredient: false, useAntiClash: true });
+        if (!pool.length) {
+          pool = filterCandidates(group, { useAvoid: true, useEffort: true, useIngredient: false, useAntiClash: false });
+        }
         if (pool.length && selected.length === 0) {
           notices.add(`未找到含「${body.ingredient}」的${group}，已从同分类中补充`);
         }
       }
       if (!pool.length && avoidDays > 0) {
-        pool = filterCandidates(group, { useAvoid: false, useEffort: true, useIngredient: false });
+        pool = filterCandidates(group, { useAvoid: false, useEffort: true, useIngredient: false, useAntiClash: true });
+        if (!pool.length) {
+          pool = filterCandidates(group, { useAvoid: false, useEffort: true, useIngredient: false, useAntiClash: false });
+        }
         if (pool.length) notices.add(`「${group}」菜品数量有限，已放宽最近 ${avoidDays} 天避重限制`);
       }
       if (!pool.length && effort) {
-        pool = filterCandidates(group, { useAvoid: false, useEffort: false, useIngredient: false });
+        pool = filterCandidates(group, { useAvoid: false, useEffort: false, useIngredient: false, useAntiClash: true });
+        if (!pool.length) {
+          pool = filterCandidates(group, { useAvoid: false, useEffort: false, useIngredient: false, useAntiClash: false });
+        }
         if (pool.length) notices.add(`「${group}」中暂无${effort}菜，已放宽耗时筛选`);
       }
       if (!pool.length && group !== '任意') {
-        pool = filterCandidates('任意', { useAvoid: true, useEffort: false, useIngredient: false });
+        pool = filterCandidates('任意', { useAvoid: true, useEffort: false, useIngredient: false, useAntiClash: true });
         if (!pool.length) {
-          pool = filterCandidates('任意', { useAvoid: false, useEffort: false, useIngredient: false });
+          pool = filterCandidates('任意', { useAvoid: false, useEffort: false, useIngredient: false, useAntiClash: false });
         }
         if (pool.length) notices.add(`菜谱中「${group}」不足，已用其他家常菜补位`);
       }
@@ -274,6 +329,7 @@ function runRandomMeal(body) {
       const chosen = pickRandomDish(pool);
       if (chosen) {
         usedIds.add(chosen.id);
+        for (const f of getDishHeroFamilies(chosen)) usedFamilies.add(f);
         selected.push({ slotGroup: group, dish: chosen });
       }
     }

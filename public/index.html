@@ -256,6 +256,26 @@
     </div>
   </div>
 
+  <!-- Visual Dish Self-Picker Modal (Hand-pick & Auto-Lock) -->
+  <div id="picker-modal" class="glass-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <div class="glass-sheet picker-sheet">
+      <div class="sheet-head">
+        <div>
+          <h2 id="picker-title" class="sheet-title">自己挑一道想吃的菜</h2>
+          <p id="picker-sub" class="sheet-sub">选好后会自动锁定这道菜，剩下的可继续随机补齐</p>
+        </div>
+        <button type="button" class="sheet-close" data-close="picker-modal" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="picker-toolbar">
+        <input id="picker-search" type="search" class="picker-search-input" placeholder="搜菜名或食材…" />
+        <div id="picker-cat-pills" class="picker-cat-pills"></div>
+      </div>
+
+      <div id="picker-grid" class="picker-grid"></div>
+    </div>
+  </div>
+
   <!-- Today's Menu Poster Modal -->
   <div id="poster-modal" class="glass-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="poster-title">
     <div class="glass-sheet poster-sheet">

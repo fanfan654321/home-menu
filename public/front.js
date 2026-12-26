@@ -89,6 +89,9 @@
     menusByMode: { meal: [], day: [] },
     cookedByMode: { meal: false, day: false },
     isRolling: false,
+    pickerTargetIdx: null,
+    pickerCat: '全部',
+    pickerQuery: '',
     lastPosterBlob: null,
     lastPosterDataUrl: '',
   };
@@ -368,10 +371,13 @@
 
         <div class="card-controls">
           <button type="button" class="glass-mini-btn ${entry.locked ? 'active-lock' : ''}" data-action="lock" data-idx="${idx}">
-            ${entry.locked ? '🔒 已锁' : '🔓 锁住'}
+            ${entry.locked ? '🔒已锁' : '🔓锁住'}
           </button>
           <button type="button" class="glass-mini-btn" data-action="reroll" data-idx="${idx}">
-            🔄 换一道
+            🔄换菜
+          </button>
+          <button type="button" class="glass-mini-btn" data-action="pick" data-idx="${idx}">
+            👆自选
           </button>
         </div>
       </div>
@@ -660,6 +666,97 @@
     } else {
       await rollMenu(false, true);
     }
+  }
+
+  // ================= Visual Self-Picker Modal (Hand-Pick & Auto-Lock) =================
+  function openDishPicker(idx) {
+    const entry = curMenu()[idx];
+    if (!entry) return;
+    state.pickerTargetIdx = idx;
+    // Default filter to the slot's category if exact, or '全部' so all 46 dishes are 1 tap away
+    const slotG = entry.slotGroup || entry.dish.category;
+    state.pickerCat = ['大荤', '小荤', '素菜', '汤羹', '主食', '凉菜'].includes(slotG)
+      ? slotG
+      : slotG === '荤菜'
+      ? '荤菜'
+      : '全部';
+    state.pickerQuery = '';
+    $('picker-search').value = '';
+    const mealTag = entry.mealPart === 'lunch' ? '☀️ 午餐 · ' : entry.mealPart === 'dinner' ? '🌙 晚餐 · ' : '';
+    $('picker-sub').textContent = `替换「${mealTag}${entry.dish.name}」——选好后自动锁定，其余菜位可继续随机`;
+    renderPickerContent();
+    $('picker-modal').classList.remove('hidden');
+  }
+
+  function renderPickerContent() {
+    const cats = ['全部', '荤菜', '大荤', '小荤', '素菜', '汤羹', '主食', '凉菜'];
+    $('picker-cat-pills').innerHTML = cats
+      .map(
+        (c) =>
+          `<button type="button" class="picker-cat-btn ${state.pickerCat === c ? 'active' : ''}" data-pcat="${c}">${c}</button>`
+      )
+      .join('');
+
+    const onTableIds = new Set(curMenu().map((x) => x.dish.id));
+    const q = state.pickerQuery.trim().toLowerCase();
+    const list = state.dishes.filter((d) => {
+      if (state.pickerCat === '荤菜') {
+        if (d.category !== '大荤' && d.category !== '小荤') return false;
+      } else if (state.pickerCat !== '全部' && d.category !== state.pickerCat) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = [d.name, ...(d.mainIngredients || []), ...(d.tags || [])].join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+
+    const grid = $('picker-grid');
+    if (!list.length) {
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:30px;color:#8F8378;font-size:13px;">没有匹配的菜品</div>';
+      return;
+    }
+
+    grid.innerHTML = list
+      .map((d) => {
+        const src = coverSrc(d);
+        const onTable = onTableIds.has(d.id);
+        return `
+          <button type="button" class="picker-tile ${onTable ? 'on-table' : ''}" data-choose-id="${d.id}">
+            ${src ? `<img src="${src}" alt="${escapeHtml(d.name)}" loading="lazy" decoding="async" />` : ''}
+            ${onTable ? '<span class="picker-on-badge">已在桌上</span>' : ''}
+            <span class="picker-tile-name">${escapeHtml(d.name)}</span>
+            <span class="picker-tile-sub">${escapeHtml(d.category)} · ${d.timesCooked || 1}次</span>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  async function applyPickedDish(dishId) {
+    const idx = state.pickerTargetIdx;
+    const list = curMenu();
+    if (idx === null || !list[idx]) return;
+    const chosen = state.dishes.find((d) => d.id === Number(dishId));
+    if (!chosen) return;
+
+    const alreadyIdx = list.findIndex((x, i) => i !== idx && x.dish.id === chosen.id);
+    if (alreadyIdx >= 0) {
+      showToast(`「${chosen.name}」已经在当前桌上了`);
+      return;
+    }
+
+    $('picker-modal').classList.add('hidden');
+    await preDecodeUrl(coverSrc(chosen));
+    list[idx] = {
+      slotGroup: list[idx].slotGroup || chosen.category,
+      dish: chosen,
+      mealPart: list[idx].mealPart || null,
+      locked: true, // Auto-lock hand-picked dish!
+    };
+    setCookedUi(false);
+    renderMenuStage({ animateIndices: [idx] });
+    saveSession();
+    showToast(`已选「${chosen.name}」并自动锁定`);
   }
 
   function openDishDetail(idx) {
@@ -1150,9 +1247,28 @@
         saveSession();
       } else if (action === 'reroll') {
         rerollSingle(idx);
+      } else if (action === 'pick') {
+        openDishPicker(idx);
       } else if (action === 'detail') {
         openDishDetail(idx);
       }
+    });
+
+    // Self-picker modal events
+    $('picker-search').addEventListener('input', (e) => {
+      state.pickerQuery = e.target.value;
+      renderPickerContent();
+    });
+    $('picker-cat-pills').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pcat]');
+      if (!btn) return;
+      state.pickerCat = btn.dataset.pcat;
+      renderPickerContent();
+    });
+    $('picker-grid').addEventListener('click', (e) => {
+      const tile = e.target.closest('[data-choose-id]');
+      if (!tile) return;
+      applyPickedDish(tile.dataset.chooseId);
     });
 
     $('btn-cook').addEventListener('click', handleCookCheckIn);
