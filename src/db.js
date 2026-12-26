@@ -404,7 +404,7 @@ function createDatabase(dataDir) {
 
   function commitMealWithDishes({ mealDate, mealSlot, imagePath, notes, items }) {
     const effectiveDate = mealDate || formatDateOffset(0);
-    const effectiveSlot = ['早餐', '午餐', '晚餐', '加餐'].includes(mealSlot) ? mealSlot : '晚餐';
+    const effectiveSlot = ['早餐', '午餐', '晚餐', '加餐', '正餐'].includes(mealSlot) ? mealSlot : '正餐';
     const now = new Date().toISOString();
 
     const mealRes = db.prepare(`
@@ -509,7 +509,7 @@ function createDatabase(dataDir) {
 
   function recordCookedMeal(dishIds, mealDate, mealSlot) {
     const effectiveDate = mealDate || formatDateOffset(0);
-    const effectiveSlot = ['早餐', '午餐', '晚餐', '加餐'].includes(mealSlot) ? mealSlot : '晚餐';
+    const effectiveSlot = ['早餐', '午餐', '晚餐', '加餐', '正餐'].includes(mealSlot) ? mealSlot : '正餐';
     const now = new Date().toISOString();
 
     const validDishes = (dishIds || []).map((id) => getDishById(id)).filter(Boolean);

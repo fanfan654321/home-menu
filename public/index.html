@@ -4,200 +4,257 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>家味 · 今天吃啥</title>
-  <meta name="description" content="自家私房菜极简随机点菜台：按荤素搭配、工作日快手或周末硬菜一键抽一桌，支持打卡防吃腻与生成今日菜单长图。" />
-  <meta name="theme-color" content="#F6F0E6" />
+  <meta name="description" content="家庭私房菜大屏极简随机点菜台：按荤素搭配一键抽一桌，支持锁定单换、打卡与生成今日菜单海报。" />
+  <meta name="theme-color" content="#F5F0E8" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/front.css" />
 </head>
 <body>
-  <div class="page-wrap">
-    <!-- Minimalist Header -->
-    <header class="front-header">
-      <div class="brand-lockup">
-        <span class="seal-stamp" aria-hidden="true">家味</span>
-        <div class="brand-copy">
-          <h1 class="brand-title">今天吃啥</h1>
-          <p class="brand-sub">
-            <span id="today-date-label">今日厨房</span>
-            <span class="dot">·</span>
-            <span id="dish-total-label">加载菜谱中…</span>
-          </p>
+  <!-- Living Ambient Aurora Background -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="grain-layer"></div>
+  </div>
+
+  <div class="viewport-shell">
+    <!-- Minimalist Floating Top Bar -->
+    <header class="glass-topbar">
+      <div class="topbar-left">
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.5 8.5c0-1.6 1.2-2.2 1.2-3.8" />
+            <path d="M14 7.5c0-1.6 1.2-2.2 1.2-3.8" />
+            <path d="M18.5 8.5c0-1.6 1.2-2.2 1.2-3.8" />
+            <path d="M4.5 13.5h19c0 5.4-4 9.2-9.5 9.2S4.5 18.9 4.5 13.5Z" />
+            <path d="M9.2 24.5h9.6" />
+          </svg>
         </div>
+        <div class="brand-text">
+          <span class="brand-name">家味</span>
+          <span class="brand-sep" aria-hidden="true">/</span>
+          <span class="brand-sub">今天吃啥</span>
+        </div>
+        <span id="dish-total-pill" class="meta-glass-pill">加载中…</span>
       </div>
 
-      <div class="header-right">
-        <div class="slot-switch" role="group" aria-label="选择餐次">
-          <button type="button" class="slot-switch-btn" data-slot="午餐">午餐</button>
-          <button type="button" class="slot-switch-btn" data-slot="晚餐">晚餐</button>
-        </div>
-        <a href="/admin" class="admin-link" title="进入后台管理（需家庭密码）">
+      <div class="topbar-right">
+        <div id="active-filter-chips" class="active-filter-chips"></div>
+        <button type="button" id="btn-open-prefs" class="top-glass-btn" aria-haspopup="dialog" aria-controls="prefs-modal">
           <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="10" cy="10" r="2.8" />
-            <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" />
+            <path d="M3.5 6h9M15.5 6h1M3.5 14h2M8.5 14h8" />
+            <circle cx="14" cy="6" r="1.8" />
+            <circle cx="7" cy="14" r="1.8" />
           </svg>
-          <span>后台</span>
+          <span>搭配参数</span>
+        </button>
+        <a href="/admin" class="top-glass-btn top-glass-link" title="后台管理（需家庭密码）">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="10" cy="10" r="2.6" />
+            <path d="M10 2.8v1.8M10 15.4v1.8M2.8 10h1.8M15.4 10h1.8M4.9 4.9l1.3 1.3M13.8 13.8l1.3 1.3M15.1 4.9l-1.3 1.3M6.2 13.8l-1.3 1.3" />
+          </svg>
+          <span class="hide-xs">后台</span>
         </a>
       </div>
     </header>
 
-    <!-- Tactile Controls Card -->
-    <section class="control-card" aria-label="点菜条件设置">
-      <!-- Row 1: Meat/Veg Ratio Presets -->
-      <div class="control-block">
-        <div class="control-label-row">
-          <span class="control-label">荤素搭配</span>
-          <span id="preset-summary" class="control-hint">共 3 道菜</span>
+    <!-- Full-Screen Hero Stage -->
+    <main class="hero-stage">
+      <div class="stage-heading">
+        <div class="stage-eyebrow">
+          <span id="today-date-label">今日厨房</span>
+          <span class="eyebrow-dot">·</span>
+          <span id="combo-label">2荤 1素</span>
         </div>
-        <div class="pill-strip" id="preset-pills">
-          <button type="button" class="pill active" data-preset="2m1v">2荤 1素</button>
-          <button type="button" class="pill" data-preset="1m1v1s">1荤 1素 1汤</button>
-          <button type="button" class="pill" data-preset="2m1v1s">2荤 1素 1汤</button>
-          <button type="button" class="pill" data-preset="1b1s1v">1大荤 1小荤 1素</button>
-          <button type="button" class="pill" data-preset="3m1v">3荤 1素</button>
-          <button type="button" class="pill" data-preset="custom">自定义</button>
-        </div>
-
-        <!-- Custom Steppers (hidden unless 'custom' selected) -->
-        <div id="custom-panel" class="custom-grid hidden">
-          <div class="stepper-item" data-cat="大荤">
-            <span class="stepper-name">大荤</span>
-            <div class="stepper-box">
-              <button type="button" class="step-btn" data-dir="-1" aria-label="减少大荤">−</button>
-              <strong class="step-val">1</strong>
-              <button type="button" class="step-btn" data-dir="1" aria-label="增加大荤">+</button>
-            </div>
-          </div>
-          <div class="stepper-item" data-cat="小荤">
-            <span class="stepper-name">小荤</span>
-            <div class="stepper-box">
-              <button type="button" class="step-btn" data-dir="-1" aria-label="减少小荤">−</button>
-              <strong class="step-val">1</strong>
-              <button type="button" class="step-btn" data-dir="1" aria-label="增加小荤">+</button>
-            </div>
-          </div>
-          <div class="stepper-item" data-cat="素菜">
-            <span class="stepper-name">素菜</span>
-            <div class="stepper-box">
-              <button type="button" class="step-btn" data-dir="-1" aria-label="减少素菜">−</button>
-              <strong class="step-val">1</strong>
-              <button type="button" class="step-btn" data-dir="1" aria-label="增加素菜">+</button>
-            </div>
-          </div>
-          <div class="stepper-item" data-cat="汤羹">
-            <span class="stepper-name">汤羹</span>
-            <div class="stepper-box">
-              <button type="button" class="step-btn" data-dir="-1" aria-label="减少汤羹">−</button>
-              <strong class="step-val">0</strong>
-              <button type="button" class="step-btn" data-dir="1" aria-label="增加汤羹">+</button>
-            </div>
-          </div>
-          <div class="stepper-item" data-cat="凉菜">
-            <span class="stepper-name">凉菜</span>
-            <div class="stepper-box">
-              <button type="button" class="step-btn" data-dir="-1" aria-label="减少凉菜">−</button>
-              <strong class="step-val">0</strong>
-              <button type="button" class="step-btn" data-dir="1" aria-label="增加凉菜">+</button>
-            </div>
-          </div>
-          <div class="stepper-item" data-cat="主食">
-            <span class="stepper-name">主食</span>
-            <div class="stepper-box">
-              <button type="button" class="step-btn" data-dir="-1" aria-label="减少主食">−</button>
-              <strong class="step-val">0</strong>
-              <button type="button" class="step-btn" data-dir="1" aria-label="增加主食">+</button>
-            </div>
-          </div>
-        </div>
+        <h1 class="stage-title" id="stage-headline">这一桌，怎么样？</h1>
       </div>
 
-      <!-- Row 2: Cooking Pace (Fast / Hearty) + Anti-Repeat -->
-      <div class="control-inline-row">
-        <div class="inline-group">
-          <span class="control-label">做饭节奏</span>
-          <div class="seg-group" id="effort-segs">
-            <button type="button" class="seg-btn active" data-effort="全部">不限</button>
-            <button type="button" class="seg-btn" data-effort="快手">⚡ 工作日快手</button>
-            <button type="button" class="seg-btn" data-effort="硬菜">🔥 周末硬菜</button>
-          </div>
-        </div>
+      <div id="roll-notices" class="glass-notice hidden"></div>
 
-        <div class="inline-group">
-          <span class="control-label">防吃腻</span>
-          <div class="seg-group" id="avoid-segs">
-            <button type="button" class="seg-btn active" data-avoid="3">避开近3天</button>
-            <button type="button" class="seg-btn" data-avoid="7">近7天</button>
-            <button type="button" class="seg-btn" data-avoid="0">不限</button>
-          </div>
-        </div>
+      <!-- Large Liquid-Glass Showcase Cards -->
+      <section id="menu-stage" class="plate-gallery" aria-live="polite" aria-label="随机推荐菜品">
+        <div class="stage-placeholder">正在为你摆盘…</div>
+      </section>
+
+      <p class="stage-hint">
+        <span class="desktop-kbd">按 <kbd>Space</kbd> 随时换一桌 · </span>点菜图看主料 · 满意的点「锁住」
+      </p>
+    </main>
+  </div>
+
+  <!-- Floating Apple Liquid Glass Control Dock -->
+  <div class="dock-anchor">
+    <nav class="liquid-dock" aria-label="点菜操作坞">
+      <!-- Quick Ratio Presets -->
+      <div class="dock-presets" id="preset-pills" role="group" aria-label="荤素搭配">
+        <button type="button" class="dock-pill active" data-preset="2m1v">2荤1素</button>
+        <button type="button" class="dock-pill" data-preset="1m1v1s">1荤1素1汤</button>
+        <button type="button" class="dock-pill" data-preset="2m1v1s">2荤1素1汤</button>
+        <button type="button" class="dock-pill" data-preset="3m1v">3荤1素</button>
+        <button type="button" class="dock-pill" data-preset="custom">自定义</button>
       </div>
 
-      <!-- Hero Roll CTA -->
-      <button type="button" id="btn-roll" class="roll-cta">
-        <svg class="roll-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <div class="dock-divider" aria-hidden="true"></div>
+
+      <!-- Hero Roll Trigger -->
+      <button type="button" id="btn-roll" class="hero-roll-btn">
+        <span class="hero-roll-glow" aria-hidden="true"></span>
+        <svg class="hero-roll-icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
           <path d="M3 3v5h5" />
           <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
           <path d="M16 16h5v5" />
         </svg>
-        <span>随机配一桌</span>
-      </button>
-    </section>
-
-    <!-- Soft Relaxation Notice -->
-    <div id="roll-notices" class="notice-strip hidden"></div>
-
-    <!-- Dish Results Stage -->
-    <main id="menu-stage" class="menu-stage" aria-live="polite">
-      <div class="stage-loading">正在翻开自家菜谱…</div>
-    </main>
-
-    <!-- Bottom Action Bar (Check-in + Poster Generator) -->
-    <section id="action-dock" class="action-dock hidden" aria-label="本桌操作">
-      <button type="button" id="btn-cook" class="dock-btn dock-btn-primary">
-        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4.5 10.5l3.5 3.5 7.5-8" />
-        </svg>
-        <span id="btn-cook-label">就吃这顿 · 打卡记录</span>
+        <span class="hero-roll-label">随机配一桌</span>
       </button>
 
-      <button type="button" id="btn-poster" class="dock-btn dock-btn-secondary">
-        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="3" width="14" height="14" rx="2.5" />
-          <circle cx="7.5" cy="7.5" r="1.2" />
-          <path d="M17 13l-3.8-3.8-4.7 4.7-1.8-1.8L3 15.8" />
-        </svg>
-        <span>生成今日菜单图</span>
-      </button>
-    </section>
+      <div class="dock-divider" aria-hidden="true"></div>
 
-    <footer class="front-footer">
-      <span>满意的菜点「锁住」，不合胃口单换一道 · </span>
-      <a href="/admin">管理菜谱库与录菜</a>
-    </footer>
+      <!-- Secondary Quick Actions -->
+      <div class="dock-tools">
+        <button type="button" id="btn-cook" class="dock-tool-btn" title="就吃这顿 · 打卡记录">
+          <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4.5 10.5l3.5 3.5 7.5-8" />
+          </svg>
+          <span id="btn-cook-label">就吃这顿</span>
+        </button>
+        <button type="button" id="btn-poster" class="dock-tool-btn" title="生成今日菜单长图">
+          <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="14" height="14" rx="3" />
+            <circle cx="7.5" cy="7.5" r="1.2" />
+            <path d="M17 13l-3.8-3.8-4.7 4.7-1.8-1.8L3 15.8" />
+          </svg>
+          <span>菜单图</span>
+        </button>
+      </div>
+    </nav>
   </div>
 
-  <!-- Dish Detail Sheet (click plate photo to inspect ingredients & notes) -->
-  <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detail-name">
-    <div class="modal-sheet detail-sheet">
-      <button type="button" class="modal-close" data-close="detail-modal" aria-label="关闭">✕</button>
-      <div class="detail-photo-wrap">
+  <!-- Apple Control-Center Style Parameters Sheet -->
+  <div id="prefs-modal" class="glass-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prefs-title">
+    <div class="glass-sheet prefs-sheet">
+      <div class="sheet-head">
+        <div>
+          <h2 id="prefs-title" class="sheet-title">搭配与随机参数</h2>
+          <p class="sheet-sub">默认只按荤素搭配从全库随机，可按需微调</p>
+        </div>
+        <button type="button" class="sheet-close" data-close="prefs-modal" aria-label="关闭">✕</button>
+      </div>
+
+      <!-- Custom Ratio Grid -->
+      <div class="prefs-section">
+        <div class="prefs-section-head">
+          <span class="prefs-label">自定义荤素道数</span>
+          <span id="custom-total-badge" class="prefs-badge">共 3 道</span>
+        </div>
+        <div class="stepper-grid" id="custom-panel">
+          <div class="glass-stepper" data-cat="大荤">
+            <span class="stepper-title">大荤</span>
+            <div class="stepper-ctrl">
+              <button type="button" class="step-circle" data-dir="-1" aria-label="减少大荤">−</button>
+              <strong class="step-num">1</strong>
+              <button type="button" class="step-circle" data-dir="1" aria-label="增加大荤">+</button>
+            </div>
+          </div>
+          <div class="glass-stepper" data-cat="小荤">
+            <span class="stepper-title">小荤</span>
+            <div class="stepper-ctrl">
+              <button type="button" class="step-circle" data-dir="-1" aria-label="减少小荤">−</button>
+              <strong class="step-num">1</strong>
+              <button type="button" class="step-circle" data-dir="1" aria-label="增加小荤">+</button>
+            </div>
+          </div>
+          <div class="glass-stepper" data-cat="素菜">
+            <span class="stepper-title">素菜</span>
+            <div class="stepper-ctrl">
+              <button type="button" class="step-circle" data-dir="-1" aria-label="减少素菜">−</button>
+              <strong class="step-num">1</strong>
+              <button type="button" class="step-circle" data-dir="1" aria-label="增加素菜">+</button>
+            </div>
+          </div>
+          <div class="glass-stepper" data-cat="汤羹">
+            <span class="stepper-title">汤羹</span>
+            <div class="stepper-ctrl">
+              <button type="button" class="step-circle" data-dir="-1" aria-label="减少汤羹">−</button>
+              <strong class="step-num">0</strong>
+              <button type="button" class="step-circle" data-dir="1" aria-label="增加汤羹">+</button>
+            </div>
+          </div>
+          <div class="glass-stepper" data-cat="凉菜">
+            <span class="stepper-title">凉菜</span>
+            <div class="stepper-ctrl">
+              <button type="button" class="step-circle" data-dir="-1" aria-label="减少凉菜">−</button>
+              <strong class="step-num">0</strong>
+              <button type="button" class="step-circle" data-dir="1" aria-label="增加凉菜">+</button>
+            </div>
+          </div>
+          <div class="glass-stepper" data-cat="主食">
+            <span class="stepper-title">主食</span>
+            <div class="stepper-ctrl">
+              <button type="button" class="step-circle" data-dir="-1" aria-label="减少主食">−</button>
+              <strong class="step-num">0</strong>
+              <button type="button" class="step-circle" data-dir="1" aria-label="增加主食">+</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cooking Pace -->
+      <div class="prefs-section">
+        <div class="prefs-section-head">
+          <span class="prefs-label">做饭节奏</span>
+          <span class="prefs-hint">仅影响荤菜风格筛选</span>
+        </div>
+        <div class="apple-seg" id="effort-segs">
+          <button type="button" class="apple-seg-btn active" data-effort="全部">全部菜品</button>
+          <button type="button" class="apple-seg-btn" data-effort="快手">工作日快手</button>
+          <button type="button" class="apple-seg-btn" data-effort="硬菜">周末硬菜</button>
+        </div>
+      </div>
+
+      <!-- Anti-repeat -->
+      <div class="prefs-section">
+        <div class="prefs-section-head">
+          <span class="prefs-label">防吃腻避重</span>
+          <span class="prefs-hint">打卡后自动记录最近吃过的日期</span>
+        </div>
+        <div class="apple-seg" id="avoid-segs">
+          <button type="button" class="apple-seg-btn active" data-avoid="0">全库纯随机</button>
+          <button type="button" class="apple-seg-btn" data-avoid="3">避开近 3 天</button>
+          <button type="button" class="apple-seg-btn" data-avoid="7">避开近 7 天</button>
+        </div>
+      </div>
+
+      <div class="prefs-footer">
+        <button type="button" id="btn-prefs-reset" class="sheet-btn-ghost">恢复默认</button>
+        <button type="button" id="btn-prefs-apply" class="sheet-btn-primary">应用并随机一桌</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dish Detail Glass Modal -->
+  <div id="detail-modal" class="glass-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detail-name">
+    <div class="glass-sheet detail-sheet">
+      <button type="button" class="detail-close-float" data-close="detail-modal" aria-label="关闭">✕</button>
+      <div class="detail-hero-photo">
         <img id="detail-img" src="" alt="" />
       </div>
-      <div class="detail-body">
-        <div class="detail-title-row">
+      <div class="detail-content">
+        <div class="detail-head">
           <h2 id="detail-name" class="detail-name"></h2>
           <div id="detail-badges" class="detail-badges"></div>
         </div>
         <p id="detail-meta" class="detail-meta"></p>
-        <div id="detail-ingredients-block" class="detail-section">
+        <div id="detail-ingredients-block" class="detail-group">
           <h3>所需主料</h3>
-          <div id="detail-main-tags" class="mini-tags"></div>
+          <div id="detail-main-tags" class="glass-tag-row"></div>
         </div>
-        <div id="detail-seasonings-block" class="detail-section">
+        <div id="detail-seasonings-block" class="detail-group">
           <h3>常用调料</h3>
-          <div id="detail-seas-tags" class="mini-tags mini-tags-muted"></div>
+          <div id="detail-seas-tags" class="glass-tag-row muted"></div>
         </div>
         <p id="detail-notes" class="detail-notes"></p>
       </div>
@@ -205,30 +262,30 @@
   </div>
 
   <!-- Today's Menu Poster Modal -->
-  <div id="poster-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="poster-title">
-    <div class="modal-sheet poster-sheet">
-      <div class="poster-sheet-head">
+  <div id="poster-modal" class="glass-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="poster-title">
+    <div class="glass-sheet poster-sheet">
+      <div class="sheet-head">
         <div>
-          <h2 id="poster-title" class="poster-sheet-title">今日菜单长图</h2>
-          <p class="poster-sheet-sub">长按图片或点下方按钮保存，直接发微信群问家人</p>
+          <h2 id="poster-title" class="sheet-title">今日菜单长图</h2>
+          <p class="sheet-sub">高清实拍排版，保存或直接发微信群问家人</p>
         </div>
-        <button type="button" class="modal-close-inline" data-close="poster-modal" aria-label="关闭">✕</button>
+        <button type="button" class="sheet-close" data-close="poster-modal" aria-label="关闭">✕</button>
       </div>
 
-      <div class="poster-preview-box">
-        <div id="poster-loading" class="poster-loading">正在绘制高清菜单海报…</div>
-        <img id="poster-img" class="poster-img hidden" src="" alt="今日家宴菜单海报" />
+      <div class="poster-stage">
+        <div id="poster-loading" class="poster-loading">正在渲染高清海报…</div>
+        <img id="poster-img" class="poster-img hidden" src="" alt="今日菜单海报" />
       </div>
 
-      <div class="poster-actions">
-        <button type="button" id="btn-download-poster" class="dock-btn dock-btn-primary">保存图片</button>
-        <button type="button" id="btn-share-poster" class="dock-btn dock-btn-secondary hidden">分享给家人</button>
-        <button type="button" id="btn-copy-text-menu" class="dock-btn dock-btn-ghost">复制文字版</button>
+      <div class="poster-btn-row">
+        <button type="button" id="btn-download-poster" class="sheet-btn-primary">保存图片</button>
+        <button type="button" id="btn-share-poster" class="sheet-btn-glass hidden">分享给家人</button>
+        <button type="button" id="btn-copy-text-menu" class="sheet-btn-ghost">复制文字</button>
       </div>
     </div>
   </div>
 
-  <!-- Toast Container -->
+  <!-- Toast -->
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
 
   <script src="/front.js"></script>
