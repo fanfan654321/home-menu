@@ -3,595 +3,234 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>家味 · 今天吃啥 — 家庭私有菜谱与随机配菜</title>
-  <meta name="description" content="家庭私有菜谱与随机配菜助手：拍桌识菜、智能去重入库、按荤素汤随机搭配、自动生成今日买菜清单。" />
+  <title>家味 · 今天吃啥</title>
+  <meta name="description" content="自家私房菜极简随机点菜台：按荤素搭配、工作日快手或周末硬菜一键抽一桌，支持打卡防吃腻与生成今日菜单长图。" />
+  <meta name="theme-color" content="#F6F0E6" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/front.css" />
 </head>
 <body>
-  <!-- Auth Gate Overlay -->
-  <div id="auth-overlay" class="auth-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-    <div class="auth-card">
-      <div class="auth-emblem" aria-hidden="true">
-        <svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M16 14c0-3 2-4 2-7" />
-          <path d="M24 12c0-3 2-4 2-7" />
-          <path d="M32 14c0-3 2-4 2-7" />
-          <path d="M8 22h32c0 9.5-6.8 16-16 16S8 31.5 8 22Z" />
-          <path d="M15 41h18" />
-        </svg>
+  <div class="page-wrap">
+    <!-- Minimalist Header -->
+    <header class="front-header">
+      <div class="brand-lockup">
+        <span class="seal-stamp" aria-hidden="true">家味</span>
+        <div class="brand-copy">
+          <h1 class="brand-title">今天吃啥</h1>
+          <p class="brand-sub">
+            <span id="today-date-label">今日厨房</span>
+            <span class="dot">·</span>
+            <span id="dish-total-label">加载菜谱中…</span>
+          </p>
+        </div>
       </div>
-      <h1 id="auth-title" class="auth-title">家味 · 今天吃啥</h1>
-      <p id="auth-subtitle" class="auth-subtitle">家庭私有厨房食谱，请输入口令进入</p>
 
-      <form id="auth-form" class="auth-form">
-        <label class="field-label" for="auth-password">家庭访问密码</label>
-        <input
-          id="auth-password"
-          type="password"
-          class="input"
-          autocomplete="current-password"
-          placeholder="请输入密码"
-          required
-          minlength="4"
-        />
-        <div id="auth-confirm-wrap" class="hidden">
-          <label class="field-label" for="auth-password-confirm">再次确认密码</label>
-          <input
-            id="auth-password-confirm"
-            type="password"
-            class="input"
-            autocomplete="new-password"
-            placeholder="请再次输入密码"
-          />
+      <div class="header-right">
+        <div class="slot-switch" role="group" aria-label="选择餐次">
+          <button type="button" class="slot-switch-btn" data-slot="午餐">午餐</button>
+          <button type="button" class="slot-switch-btn" data-slot="晚餐">晚餐</button>
         </div>
-        <p id="auth-error" class="form-error hidden"></p>
-        <button id="auth-submit-btn" type="submit" class="btn btn-primary btn-lg btn-full">进入厨房</button>
-      </form>
-
-      <p class="auth-footnote">所有餐桌照片与 AI 密钥仅保存在本地后端，安全不泄露</p>
-    </div>
-  </div>
-
-  <!-- Main Application Shell -->
-  <div id="app-shell" class="app-shell hidden">
-    <header class="topbar">
-      <div class="topbar-inner">
-        <a href="#today" class="brand" id="brand-home">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 36 36" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 10c0-2.2 1.6-3 1.6-5.2" />
-              <path d="M18 8.8c0-2.2 1.6-3 1.6-5.2" />
-              <path d="M24 10c0-2.2 1.6-3 1.6-5.2" />
-              <path d="M5.5 16.5h25c0 7.2-5.2 12.2-12.5 12.2S5.5 23.7 5.5 16.5Z" />
-              <path d="M11.5 31.2h13" />
-            </svg>
-          </span>
-          <span class="brand-text">
-            <strong>家味</strong>
-            <small>今天吃啥</small>
-          </span>
+        <a href="/admin" class="admin-link" title="进入后台管理（需家庭密码）">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="10" cy="10" r="2.8" />
+            <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" />
+          </svg>
+          <span>后台</span>
         </a>
-
-        <nav class="desktop-nav" aria-label="主导航">
-          <button type="button" class="nav-tab active" data-tab="today" id="nav-today">今天吃啥</button>
-          <button type="button" class="nav-tab" data-tab="upload" id="nav-upload">拍桌录菜</button>
-          <button type="button" class="nav-tab" data-tab="cookbook" id="nav-cookbook">家庭菜谱库</button>
-          <button type="button" class="nav-tab" data-tab="settings" id="nav-settings">设置与安全</button>
-        </nav>
-
-        <div class="topbar-meta">
-          <span id="dish-count-pill" class="count-pill">0 道拿手菜</span>
-        </div>
       </div>
     </header>
 
-    <main class="main-container">
-      <!-- Demo Notice Banner -->
-      <div id="demo-banner" class="notice-banner hidden">
-        <div class="notice-banner-text">
-          <strong>当前包含 <span id="demo-count-num">0</span> 道示例家常菜</strong>，方便先体验随机配菜与买菜清单；录入自家照片后可随时清空。
+    <!-- Tactile Controls Card -->
+    <section class="control-card" aria-label="点菜条件设置">
+      <!-- Row 1: Meat/Veg Ratio Presets -->
+      <div class="control-block">
+        <div class="control-label-row">
+          <span class="control-label">荤素搭配</span>
+          <span id="preset-summary" class="control-hint">共 3 道菜</span>
         </div>
-        <button type="button" id="btn-clear-demo" class="btn btn-ghost btn-sm">一键清空示例菜</button>
+        <div class="pill-strip" id="preset-pills">
+          <button type="button" class="pill active" data-preset="2m1v">2荤 1素</button>
+          <button type="button" class="pill" data-preset="1m1v1s">1荤 1素 1汤</button>
+          <button type="button" class="pill" data-preset="2m1v1s">2荤 1素 1汤</button>
+          <button type="button" class="pill" data-preset="1b1s1v">1大荤 1小荤 1素</button>
+          <button type="button" class="pill" data-preset="3m1v">3荤 1素</button>
+          <button type="button" class="pill" data-preset="custom">自定义</button>
+        </div>
+
+        <!-- Custom Steppers (hidden unless 'custom' selected) -->
+        <div id="custom-panel" class="custom-grid hidden">
+          <div class="stepper-item" data-cat="大荤">
+            <span class="stepper-name">大荤</span>
+            <div class="stepper-box">
+              <button type="button" class="step-btn" data-dir="-1" aria-label="减少大荤">−</button>
+              <strong class="step-val">1</strong>
+              <button type="button" class="step-btn" data-dir="1" aria-label="增加大荤">+</button>
+            </div>
+          </div>
+          <div class="stepper-item" data-cat="小荤">
+            <span class="stepper-name">小荤</span>
+            <div class="stepper-box">
+              <button type="button" class="step-btn" data-dir="-1" aria-label="减少小荤">−</button>
+              <strong class="step-val">1</strong>
+              <button type="button" class="step-btn" data-dir="1" aria-label="增加小荤">+</button>
+            </div>
+          </div>
+          <div class="stepper-item" data-cat="素菜">
+            <span class="stepper-name">素菜</span>
+            <div class="stepper-box">
+              <button type="button" class="step-btn" data-dir="-1" aria-label="减少素菜">−</button>
+              <strong class="step-val">1</strong>
+              <button type="button" class="step-btn" data-dir="1" aria-label="增加素菜">+</button>
+            </div>
+          </div>
+          <div class="stepper-item" data-cat="汤羹">
+            <span class="stepper-name">汤羹</span>
+            <div class="stepper-box">
+              <button type="button" class="step-btn" data-dir="-1" aria-label="减少汤羹">−</button>
+              <strong class="step-val">0</strong>
+              <button type="button" class="step-btn" data-dir="1" aria-label="增加汤羹">+</button>
+            </div>
+          </div>
+          <div class="stepper-item" data-cat="凉菜">
+            <span class="stepper-name">凉菜</span>
+            <div class="stepper-box">
+              <button type="button" class="step-btn" data-dir="-1" aria-label="减少凉菜">−</button>
+              <strong class="step-val">0</strong>
+              <button type="button" class="step-btn" data-dir="1" aria-label="增加凉菜">+</button>
+            </div>
+          </div>
+          <div class="stepper-item" data-cat="主食">
+            <span class="stepper-name">主食</span>
+            <div class="stepper-box">
+              <button type="button" class="step-btn" data-dir="-1" aria-label="减少主食">−</button>
+              <strong class="step-val">0</strong>
+              <button type="button" class="step-btn" data-dir="1" aria-label="增加主食">+</button>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <!-- TAB 1: TODAY RANDOMIZER -->
-      <section id="view-today" class="view-section active" aria-labelledby="today-heading">
-        <div class="page-head">
-          <div>
-            <h1 id="today-heading" class="page-title">今天吃点什么？</h1>
-            <p class="page-desc">从家里做过的拿手菜里按搭配抽一桌，零翻车，顺手生成买菜清单。</p>
+      <!-- Row 2: Cooking Pace (Fast / Hearty) + Anti-Repeat -->
+      <div class="control-inline-row">
+        <div class="inline-group">
+          <span class="control-label">做饭节奏</span>
+          <div class="seg-group" id="effort-segs">
+            <button type="button" class="seg-btn active" data-effort="全部">不限</button>
+            <button type="button" class="seg-btn" data-effort="快手">⚡ 工作日快手</button>
+            <button type="button" class="seg-btn" data-effort="硬菜">🔥 周末硬菜</button>
           </div>
         </div>
 
-        <!-- Planner Controls -->
-        <div class="panel planner-panel">
-          <div class="planner-row">
-            <span class="row-label">搭配模板</span>
-            <div class="pill-group" id="preset-pills">
-              <button type="button" class="pill active" data-preset="1m1v1s">1荤 1素 1汤</button>
-              <button type="button" class="pill" data-preset="2m1v">2荤 1素</button>
-              <button type="button" class="pill" data-preset="2m1v1s">2荤 1素 1汤</button>
-              <button type="button" class="pill" data-preset="1b1s1v">1大荤 1小荤 1素</button>
-              <button type="button" class="pill" data-preset="any3">随便抽 3 道</button>
-              <button type="button" class="pill" data-preset="custom">自定义</button>
-            </div>
-          </div>
-
-          <div id="custom-slots-box" class="custom-slots hidden">
-            <div class="slot-stepper" data-cat="大荤"><span>大荤</span><div class="stepper-ctrl"><button type="button" class="step-btn" data-dir="-1">−</button><strong class="step-val">1</strong><button type="button" class="step-btn" data-dir="1">+</button></div></div>
-            <div class="slot-stepper" data-cat="小荤"><span>小荤</span><div class="stepper-ctrl"><button type="button" class="step-btn" data-dir="-1">−</button><strong class="step-val">0</strong><button type="button" class="step-btn" data-dir="1">+</button></div></div>
-            <div class="slot-stepper" data-cat="素菜"><span>素菜</span><div class="stepper-ctrl"><button type="button" class="step-btn" data-dir="-1">−</button><strong class="step-val">1</strong><button type="button" class="step-btn" data-dir="1">+</button></div></div>
-            <div class="slot-stepper" data-cat="汤羹"><span>汤羹</span><div class="stepper-ctrl"><button type="button" class="step-btn" data-dir="-1">−</button><strong class="step-val">1</strong><button type="button" class="step-btn" data-dir="1">+</button></div></div>
-            <div class="slot-stepper" data-cat="凉菜"><span>凉菜</span><div class="stepper-ctrl"><button type="button" class="step-btn" data-dir="-1">−</button><strong class="step-val">0</strong><button type="button" class="step-btn" data-dir="1">+</button></div></div>
-            <div class="slot-stepper" data-cat="主食"><span>主食</span><div class="stepper-ctrl"><button type="button" class="step-btn" data-dir="-1">−</button><strong class="step-val">0</strong><button type="button" class="step-btn" data-dir="1">+</button></div></div>
-          </div>
-
-          <div class="planner-filters">
-            <label class="filter-field">
-              <span>防吃腻</span>
-              <select id="filter-avoid-days" class="select">
-                <option value="0">不限日期</option>
-                <option value="3" selected>避开最近 3 天</option>
-                <option value="7">避开最近 7 天</option>
-                <option value="14">避开最近 14 天</option>
-              </select>
-            </label>
-
-            <label class="filter-field">
-              <span>耗时</span>
-              <select id="filter-effort" class="select">
-                <option value="全部">全部菜品</option>
-                <option value="快手">只要快手菜</option>
-                <option value="常规">常规菜</option>
-                <option value="耗时">周末硬菜/耗时</option>
-              </select>
-            </label>
-
-            <label class="filter-field filter-ingredient">
-              <span>冰箱食材优先</span>
-              <input id="filter-ingredient" type="text" class="input" placeholder="如：土豆、排骨、鸡蛋" />
-            </label>
-
-            <button type="button" id="btn-roll-menu" class="btn btn-primary btn-lg roll-btn">
-              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 10a7 7 0 0 1 12-4.9L17 7" />
-                <path d="M17 3v4h-4" />
-                <path d="M17 10a7 7 0 0 1-12 4.9L3 13" />
-                <path d="M3 17v-4h4" />
-              </svg>
-              随机配一桌
-            </button>
+        <div class="inline-group">
+          <span class="control-label">防吃腻</span>
+          <div class="seg-group" id="avoid-segs">
+            <button type="button" class="seg-btn active" data-avoid="3">避开近3天</button>
+            <button type="button" class="seg-btn" data-avoid="7">近7天</button>
+            <button type="button" class="seg-btn" data-avoid="0">不限</button>
           </div>
         </div>
+      </div>
 
-        <div id="random-notices" class="inline-notices hidden"></div>
+      <!-- Hero Roll CTA -->
+      <button type="button" id="btn-roll" class="roll-cta">
+        <svg class="roll-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+          <path d="M16 16h5v5" />
+        </svg>
+        <span>随机配一桌</span>
+      </button>
+    </section>
 
-        <!-- Menu Result Stage -->
-        <div id="menu-stage" class="menu-stage">
-          <div class="empty-stage">
-            <p class="empty-title">点一下「随机配一桌」，看看今天做什么菜</p>
-            <p class="empty-sub">满意的菜可以点锁定，不合胃口的可以单独换一道。</p>
-          </div>
-        </div>
+    <!-- Soft Relaxation Notice -->
+    <div id="roll-notices" class="notice-strip hidden"></div>
 
-        <!-- Menu Actions + Shopping List -->
-        <div id="menu-action-bar" class="menu-action-bar hidden">
-          <button type="button" id="btn-toggle-shopping" class="btn btn-secondary">生成今日买菜清单</button>
-          <button type="button" id="btn-log-cooked" class="btn btn-primary">就吃这顿 · 打卡记录</button>
-        </div>
-
-        <section id="shopping-panel" class="panel shopping-panel hidden" aria-label="今日买菜清单">
-          <div class="panel-header">
-            <div>
-              <h2 class="panel-title">今日买菜清单</h2>
-              <p class="panel-sub">已自动合并本桌菜品所需主料，买菜时点一下划掉</p>
-            </div>
-            <button type="button" id="btn-copy-shopping" class="btn btn-ghost btn-sm">复制清单文本</button>
-          </div>
-          <div id="shopping-main-list" class="shopping-grid"></div>
-          <div class="shopping-seasoning-wrap">
-            <h3>常用调料核对</h3>
-            <div id="shopping-seasoning-list" class="tag-cloud"></div>
-          </div>
-        </section>
-      </section>
-
-      <!-- TAB 2: UPLOAD & AI RECOGNIZE -->
-      <section id="view-upload" class="view-section" aria-labelledby="upload-heading">
-        <div class="page-head">
-          <div>
-            <h1 id="upload-heading" class="page-title">拍桌录菜 · AI 智能识别</h1>
-            <p class="page-desc">一次可上传多张餐桌照片（支持一图 3-4 道菜），自动识别菜名、分类、食材并智能去重。</p>
-          </div>
-        </div>
-
-        <div id="ai-missing-banner" class="notice-banner notice-warn hidden">
-          <div class="notice-banner-text">
-            <strong>尚未配置 AI API Key</strong>：请先去「设置与安全」填好通用视觉接口（如智谱 GLM-4V-Flash 免费接口、通义千问 VL、Gemini 等），即可自动识图；未配置时也可先上传照片后手动填菜名。
-          </div>
-          <button type="button" id="btn-goto-ai-settings" class="btn btn-primary btn-sm">去配置 AI 接口</button>
-        </div>
-
-        <div class="panel upload-dropzone-panel">
-          <label for="meal-photo-input" id="dropzone" class="dropzone">
-            <input id="meal-photo-input" type="file" accept="image/*" multiple class="sr-only" />
-            <div class="dropzone-icon" aria-hidden="true">
-              <svg viewBox="0 0 40 40" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="5" y="10" width="30" height="22" rx="4" />
-                <path d="M13 10l2.5-3.5h9L27 10" />
-                <circle cx="20" cy="21" r="5.5" />
-              </svg>
-            </div>
-            <div class="dropzone-title">点击选择或拖拽餐桌照片到这里</div>
-            <div class="dropzone-hint">支持批量选择十几天的存量照片，浏览器会自动压缩再上传以节省流量与 Token</div>
-          </label>
-        </div>
-
-        <div id="upload-queue-header" class="queue-toolbar hidden">
-          <span id="upload-queue-summary" class="queue-summary"></span>
-          <div class="queue-actions">
-            <button type="button" id="btn-commit-all" class="btn btn-primary btn-sm hidden">批量入库全部待确认</button>
-            <button type="button" id="btn-clear-queue" class="btn btn-ghost btn-sm">清空列表</button>
-          </div>
-        </div>
-
-        <div id="upload-queue" class="upload-queue"></div>
-      </section>
-
-      <!-- TAB 3: COOKBOOK & MEAL DIARY -->
-      <section id="view-cookbook" class="view-section" aria-labelledby="cookbook-heading">
-        <div class="page-head page-head-split">
-          <div>
-            <h1 id="cookbook-heading" class="page-title">家庭菜谱库</h1>
-            <p class="page-desc">搜索菜名或冰箱食材，随时修改分类、主料、调料与家常笔记。</p>
-          </div>
-          <button type="button" id="btn-add-dish" class="btn btn-primary">+ 手动加一道菜</button>
-        </div>
-
-        <div class="subtab-bar">
-          <button type="button" class="subtab active" data-subtab="dishes" id="subtab-dishes">全部菜谱</button>
-          <button type="button" class="subtab" data-subtab="meals" id="subtab-meals">餐桌日记</button>
-        </div>
-
-        <!-- Sub-view A: Dishes -->
-        <div id="cookbook-dishes-pane">
-          <div class="panel cookbook-toolbar">
-            <div class="search-row">
-              <input
-                id="cookbook-search"
-                type="search"
-                class="input search-input"
-                placeholder="搜菜名、别名，或冰箱剩菜（如：土豆、鸡蛋、排骨）"
-              />
-              <select id="cookbook-sort" class="select sort-select" aria-label="排序方式">
-                <option value="recent">最近做过</option>
-                <option value="most_cooked">做过最多</option>
-                <option value="least_recent">很久没吃</option>
-                <option value="name">按菜名排序</option>
-              </select>
-            </div>
-            <div class="pill-group" id="category-filter-pills"></div>
-          </div>
-
-          <div id="dish-grid" class="dish-grid"></div>
-        </div>
-
-        <!-- Sub-view B: Meal Diary -->
-        <div id="cookbook-meals-pane" class="hidden">
-          <div id="meals-list" class="meals-list"></div>
-        </div>
-      </section>
-
-      <!-- TAB 4: SETTINGS & SECURITY -->
-      <section id="view-settings" class="view-section" aria-labelledby="settings-heading">
-        <div class="page-head">
-          <div>
-            <h1 id="settings-heading" class="page-title">设置与安全</h1>
-            <p class="page-desc">配置通用兼容 AI 视觉接口、管理家庭密码与导出备份数据。</p>
-          </div>
-        </div>
-
-        <div class="settings-stack">
-          <!-- AI Provider Settings -->
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">通用 AI 视觉接口配置</h2>
-                <p class="panel-sub">API Key 仅保存在后端本地，网页端只显示脱敏掩码，绝不暴露给浏览器。</p>
-              </div>
-              <span id="ai-key-status-badge" class="status-badge">未配置 Key</span>
-            </div>
-
-            <div class="preset-section">
-              <span class="field-label">快捷切换常见服务商（点击自动填入接口格式与地址）</span>
-              <div id="ai-preset-buttons" class="preset-grid"></div>
-            </div>
-
-            <form id="ai-settings-form" class="form-grid">
-              <div class="form-field">
-                <label class="field-label" for="ai-provider">接口协议</label>
-                <select id="ai-provider" class="select">
-                  <option value="openai-compatible">OpenAI 通用兼容（智谱 / 通义 / 硅基 / OpenRouter / Ollama）</option>
-                  <option value="gemini">Google Gemini 原生协议</option>
-                  <option value="anthropic">Anthropic Claude 原生协议</option>
-                </select>
-              </div>
-
-              <div class="form-field">
-                <label class="field-label" for="ai-model">视觉模型名称</label>
-                <input id="ai-model" type="text" class="input" placeholder="如：glm-4v-flash / qwen-vl-plus / gemini-2.5-flash" required />
-              </div>
-
-              <div class="form-field form-field-wide">
-                <label class="field-label" for="ai-base-url">接口地址（Base URL）</label>
-                <input id="ai-base-url" type="url" class="input" placeholder="https://open.bigmodel.cn/api/paas/v4" required />
-              </div>
-
-              <div class="form-field form-field-wide">
-                <label class="field-label" for="ai-api-key">API Key（留空则保持已保存的 Key 不变）</label>
-                <input id="ai-api-key" type="password" class="input" autocomplete="off" placeholder="输入新的 API Key（本地 Ollama 可留空）" />
-                <p id="ai-key-hint" class="field-hint"></p>
-              </div>
-
-              <div class="form-actions form-field-wide">
-                <button type="button" id="btn-test-ai" class="btn btn-secondary">测试连通性</button>
-                <button type="submit" id="btn-save-ai" class="btn btn-primary">保存接口配置</button>
-              </div>
-              <div id="ai-test-result" class="test-result hidden form-field-wide"></div>
-            </form>
-          </div>
-
-          <!-- Dish Cover AI Refinement Settings (ModelScope Qwen-Image-Edit / DashScope) -->
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">单菜封面 AI 保真精修（魔搭免费）</h2>
-                <p class="panel-sub">拍一桌多道菜时，先按定位裁出单菜，再调用图像编辑模型清除周边盘子筷子、自然补全盘沿，同时保持自家原菜模样。</p>
-              </div>
-              <span id="ie-key-status-badge" class="status-badge">未配置 Token</span>
-            </div>
-
-            <div class="preset-section">
-              <span class="field-label">快捷切换修图服务商（推荐使用魔搭 ModelScope 免费通道）</span>
-              <div id="ie-preset-buttons" class="preset-grid"></div>
-            </div>
-
-            <form id="ie-settings-form" class="form-grid">
-              <div class="form-field">
-                <label class="field-label" for="ie-provider">修图接口协议</label>
-                <select id="ie-provider" class="select">
-                  <option value="modelscope">魔搭 ModelScope（Qwen-Image-Edit 免费）</option>
-                  <option value="dashscope">阿里云百炼 DashScope（千问/万相修图）</option>
-                  <option value="openai-compatible">OpenAI 兼容修图接口</option>
-                </select>
-              </div>
-
-              <div class="form-field">
-                <label class="field-label" for="ie-model">修图模型名称</label>
-                <input id="ie-model" type="text" class="input" placeholder="Qwen/Qwen-Image-Edit" required />
-              </div>
-
-              <div class="form-field">
-                <label class="field-label" for="ie-base-url">接口地址（Base URL）</label>
-                <input id="ie-base-url" type="url" class="input" placeholder="https://api-inference.modelscope.cn/v1" required />
-              </div>
-
-              <div class="form-field">
-                <label class="field-label" for="ie-bg-style">精修餐桌底图风格</label>
-                <select id="ie-bg-style" class="select">
-                  <option value="warm-table">暖米色简约餐桌（与家味配色统一）</option>
-                  <option value="wood-table">浅原木餐桌</option>
-                  <option value="marble-table">浅白大理石餐桌</option>
-                </select>
-              </div>
-
-              <div class="form-field form-field-wide">
-                <label class="field-label" for="ie-api-key">魔搭 Access Token / API Key（留空则保持已保存的密钥不变）</label>
-                <input id="ie-api-key" type="password" class="input" autocomplete="off" placeholder="输入 ms-xxxx 魔搭令牌或阿里云百炼 Key" />
-                <p id="ie-key-hint" class="field-hint"></p>
-                <p class="field-hint">免费领取魔搭令牌：<a href="https://modelscope.cn/my/myaccesstoken" target="_blank" rel="noopener noreferrer" class="text-link">modelscope.cn/my/myaccesstoken</a>（绑定实名阿里云账号即可享每日免费额度，不扣费）</p>
-              </div>
-
-              <label class="checkbox-row form-field-wide">
-                <input id="ie-auto-refine" type="checkbox" checked />
-                <span>拍桌识别出新菜后，自动裁切并调用 AI 保真精修单菜封面（关闭后也可每道菜手动点击精修）</span>
-              </label>
-
-              <div class="form-actions form-field-wide">
-                <button type="button" id="btn-test-ie" class="btn btn-secondary">测试修图连通性</button>
-                <button type="submit" id="btn-save-ie" class="btn btn-primary">保存精修配置</button>
-              </div>
-              <div id="ie-test-result" class="test-result hidden form-field-wide"></div>
-            </form>
-          </div>
-
-          <!-- Security & Password -->
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">家庭访问密码</h2>
-                <p id="password-policy-desc" class="panel-sub">保护所有家庭菜谱、餐桌照片与 AI 识别额度不被外人访问。</p>
-              </div>
-              <button type="button" id="btn-logout" class="btn btn-ghost btn-sm">退出登录</button>
-            </div>
-
-            <form id="password-change-form" class="form-grid">
-              <div class="form-field">
-                <label class="field-label" for="cur-password">当前密码</label>
-                <input id="cur-password" type="password" class="input" autocomplete="current-password" required />
-              </div>
-              <div class="form-field">
-                <label class="field-label" for="new-password">新密码（至少 4 位）</label>
-                <input id="new-password" type="password" class="input" autocomplete="new-password" minlength="4" required />
-              </div>
-              <div class="form-actions form-field-wide">
-                <button type="submit" class="btn btn-secondary">更新密码</button>
-              </div>
-            </form>
-          </div>
-
-          <!-- Data Backup -->
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">数据备份与恢复</h2>
-                <p class="panel-sub">所有菜谱和照片均保存在服务器数据目录中，随时可导出 JSON 备份或导入恢复。</p>
-              </div>
-            </div>
-            <div class="backup-actions">
-              <a href="/api/backup/export" class="btn btn-secondary" download>导出菜谱 JSON 备份</a>
-              <label class="btn btn-ghost">
-                导入 JSON 恢复
-                <input id="backup-import-input" type="file" accept="application/json" class="sr-only" />
-              </label>
-            </div>
-          </div>
-        </div>
-      </section>
+    <!-- Dish Results Stage -->
+    <main id="menu-stage" class="menu-stage" aria-live="polite">
+      <div class="stage-loading">正在翻开自家菜谱…</div>
     </main>
 
-    <!-- Mobile Bottom Navigation -->
-    <nav class="mobile-nav" aria-label="移动端导航">
-      <button type="button" class="mobile-nav-btn active" data-tab="today">今天吃啥</button>
-      <button type="button" class="mobile-nav-btn" data-tab="upload">拍桌录菜</button>
-      <button type="button" class="mobile-nav-btn" data-tab="cookbook">菜谱库</button>
-      <button type="button" class="mobile-nav-btn" data-tab="settings">设置</button>
-    </nav>
+    <!-- Bottom Action Bar (Check-in + Poster Generator) -->
+    <section id="action-dock" class="action-dock hidden" aria-label="本桌操作">
+      <button type="button" id="btn-cook" class="dock-btn dock-btn-primary">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.5 10.5l3.5 3.5 7.5-8" />
+        </svg>
+        <span id="btn-cook-label">就吃这顿 · 打卡记录</span>
+      </button>
+
+      <button type="button" id="btn-poster" class="dock-btn dock-btn-secondary">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="14" height="14" rx="2.5" />
+          <circle cx="7.5" cy="7.5" r="1.2" />
+          <path d="M17 13l-3.8-3.8-4.7 4.7-1.8-1.8L3 15.8" />
+        </svg>
+        <span>生成今日菜单图</span>
+      </button>
+    </section>
+
+    <footer class="front-footer">
+      <span>满意的菜点「锁住」，不合胃口单换一道 · </span>
+      <a href="/admin">管理菜谱库与录菜</a>
+    </footer>
   </div>
 
-  <!-- Dish Create / Edit Modal -->
-  <div id="dish-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dish-modal-title">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="dish-modal-title" class="modal-title">编辑菜品</h2>
-        <button type="button" id="dish-modal-close" class="icon-btn" aria-label="关闭">✕</button>
+  <!-- Dish Detail Sheet (click plate photo to inspect ingredients & notes) -->
+  <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detail-name">
+    <div class="modal-sheet detail-sheet">
+      <button type="button" class="modal-close" data-close="detail-modal" aria-label="关闭">✕</button>
+      <div class="detail-photo-wrap">
+        <img id="detail-img" src="" alt="" />
       </div>
-
-      <form id="dish-form" class="modal-body">
-        <input type="hidden" id="dish-edit-id" />
-        <input type="hidden" id="dish-cover-image" />
-
-        <div class="dish-cover-editor">
-          <div class="dish-cover-preview-wrap" id="dish-cover-preview-wrap">
-            <img id="dish-cover-preview" class="dish-cover-preview hidden" src="" alt="菜品封面" />
-            <span id="dish-cover-empty" class="dish-cover-empty">暂无封面图</span>
-          </div>
-          <div class="dish-cover-actions">
-            <label class="btn btn-secondary btn-sm">
-              上传单菜图
-              <input id="dish-cover-file" type="file" accept="image/*" class="sr-only" />
-            </label>
-            <button type="button" id="btn-dish-modal-refine" class="btn btn-secondary btn-sm hidden">✨ AI 保真精修</button>
-            <button type="button" id="btn-dish-modal-clear-cover" class="btn btn-ghost btn-sm hidden">移除封面</button>
-            <span class="field-hint">支持上传单菜照片或直接对当前封面执行 AI 净桌精修</span>
-          </div>
+      <div class="detail-body">
+        <div class="detail-title-row">
+          <h2 id="detail-name" class="detail-name"></h2>
+          <div id="detail-badges" class="detail-badges"></div>
         </div>
-
-        <div class="dish-name-row">
-          <div class="form-field grow">
-            <label class="field-label" for="dish-name">菜名 *</label>
-            <input id="dish-name" type="text" class="input" placeholder="例如：番茄炒蛋" required />
-          </div>
-          <button type="button" id="btn-ai-fill-dish" class="btn btn-secondary ai-fill-btn">AI 补全食材</button>
+        <p id="detail-meta" class="detail-meta"></p>
+        <div id="detail-ingredients-block" class="detail-section">
+          <h3>所需主料</h3>
+          <div id="detail-main-tags" class="mini-tags"></div>
         </div>
-
-        <div class="form-grid-2">
-          <div class="form-field">
-            <label class="field-label" for="dish-category">分类</label>
-            <select id="dish-category" class="select">
-              <option value="大荤">大荤</option>
-              <option value="小荤">小荤</option>
-              <option value="素菜">素菜</option>
-              <option value="汤羹">汤羹</option>
-              <option value="主食">主食</option>
-              <option value="凉菜">凉菜</option>
-            </select>
-          </div>
-          <div class="form-field">
-            <label class="field-label" for="dish-effort">耗时/难度</label>
-            <select id="dish-effort" class="select">
-              <option value="快手">快手</option>
-              <option value="常规">常规</option>
-              <option value="耗时">耗时</option>
-            </select>
-          </div>
+        <div id="detail-seasonings-block" class="detail-section">
+          <h3>常用调料</h3>
+          <div id="detail-seas-tags" class="mini-tags mini-tags-muted"></div>
         </div>
-
-        <div class="form-field">
-          <label class="field-label" for="dish-main-ingredients">需要准备的主料（逗号或顿号分隔）</label>
-          <input id="dish-main-ingredients" type="text" class="input" placeholder="如：番茄、鸡蛋" />
-        </div>
-
-        <div class="form-field">
-          <label class="field-label" for="dish-seasonings">常用调料（逗号或顿号分隔）</label>
-          <input id="dish-seasonings" type="text" class="input" placeholder="如：小葱、盐、白糖、食用油" />
-        </div>
-
-        <div class="form-grid-2">
-          <div class="form-field">
-            <label class="field-label" for="dish-aliases">常见别名（用于自动去重）</label>
-            <input id="dish-aliases" type="text" class="input" placeholder="如：西红柿炒鸡蛋" />
-          </div>
-          <div class="form-field">
-            <label class="field-label" for="dish-tags">口味标签</label>
-            <input id="dish-tags" type="text" class="input" placeholder="如：下饭、不辣" />
-          </div>
-        </div>
-
-        <div class="form-field">
-          <label class="field-label" for="dish-notes">家常做法 / 备注</label>
-          <textarea id="dish-notes" class="textarea" rows="2" placeholder="记录家里做这道菜的小窍门"></textarea>
-        </div>
-
-        <div class="modal-footer">
-          <button type="button" id="btn-delete-dish" class="btn btn-danger-ghost hidden">删除此菜</button>
-          <div class="modal-footer-right">
-            <button type="button" id="dish-modal-cancel" class="btn btn-ghost">取消</button>
-            <button type="submit" id="btn-save-dish" class="btn btn-primary">保存菜品</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Interactive Dish Crop Modal -->
-  <div id="crop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="crop-modal-title">
-    <div class="modal-card crop-modal-card">
-      <div class="modal-header">
-        <h2 id="crop-modal-title" class="modal-title">框选单菜区域</h2>
-        <button type="button" id="crop-modal-close" class="icon-btn" aria-label="关闭">✕</button>
-      </div>
-      <div class="modal-body">
-        <p class="panel-sub" style="margin:0">在餐桌照片上按住拖动框出这道菜的盘子，或拖动已有方框调整位置。</p>
-        <div id="crop-stage" class="crop-stage">
-          <img id="crop-stage-img" src="" alt="待裁剪餐桌照片" draggable="false" />
-          <div id="crop-box" class="crop-box hidden"></div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" id="crop-reset-btn" class="btn btn-ghost btn-sm">使用整图</button>
-          <div class="modal-footer-right">
-            <button type="button" id="crop-modal-cancel" class="btn btn-ghost">取消</button>
-            <button type="button" id="crop-modal-confirm" class="btn btn-primary">确认裁剪</button>
-          </div>
-        </div>
+        <p id="detail-notes" class="detail-notes"></p>
       </div>
     </div>
   </div>
 
-  <!-- Lightbox Modal for Meal Photos -->
-  <div id="lightbox" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="餐桌照片预览">
-    <div class="lightbox-inner">
-      <button type="button" id="lightbox-close" class="lightbox-close" aria-label="关闭大图">✕</button>
-      <img id="lightbox-img" src="" alt="餐桌美食照片" />
+  <!-- Today's Menu Poster Modal -->
+  <div id="poster-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="poster-title">
+    <div class="modal-sheet poster-sheet">
+      <div class="poster-sheet-head">
+        <div>
+          <h2 id="poster-title" class="poster-sheet-title">今日菜单长图</h2>
+          <p class="poster-sheet-sub">长按图片或点下方按钮保存，直接发微信群问家人</p>
+        </div>
+        <button type="button" class="modal-close-inline" data-close="poster-modal" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="poster-preview-box">
+        <div id="poster-loading" class="poster-loading">正在绘制高清菜单海报…</div>
+        <img id="poster-img" class="poster-img hidden" src="" alt="今日家宴菜单海报" />
+      </div>
+
+      <div class="poster-actions">
+        <button type="button" id="btn-download-poster" class="dock-btn dock-btn-primary">保存图片</button>
+        <button type="button" id="btn-share-poster" class="dock-btn dock-btn-secondary hidden">分享给家人</button>
+        <button type="button" id="btn-copy-text-menu" class="dock-btn dock-btn-ghost">复制文字版</button>
+      </div>
     </div>
   </div>
 
-  <!-- Toast Notification -->
-  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  <!-- Toast Container -->
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
 
-  <script src="/app.js"></script>
+  <script src="/front.js"></script>
 </body>
 </html>

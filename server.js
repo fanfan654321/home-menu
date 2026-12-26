@@ -184,14 +184,42 @@ function isWithinRecentDays(dateStr, days) {
   return diffDays >= 0 && diffDays < days;
 }
 
+function matchesEffortFilter(dish, effort, group) {
+  if (!effort || effort === '全部') return true;
+  if (effort === '硬菜') {
+    // Only require centerpiece/hearty dishes on meat or 'any' slots; veggies/soups stay natural
+    if (group === '素菜' || group === '汤羹' || group === '凉菜' || group === '主食') {
+      return true;
+    }
+    return dish.effort === '耗时' || (Array.isArray(dish.tags) && dish.tags.includes('硬菜'));
+  }
+  return dish.effort === effort;
+}
+
+const publicCookHits = new Map();
+function checkPublicCookRateLimit(req) {
+  const ip =
+    String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+    req.socket?.remoteAddress ||
+    'unknown';
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const recent = (publicCookHits.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= 12) {
+    return { allowed: false, message: '打卡太频繁啦，稍后再试' };
+  }
+  recent.push(now);
+  publicCookHits.set(ip, recent);
+  return { allowed: true };
+}
+
 function runRandomMeal(body) {
   const allDishes = store.listDishes();
   const slots = Array.isArray(body.slots) && body.slots.length
     ? body.slots
     : [
-        { group: '荤菜', count: 1 },
+        { group: '荤菜', count: 2 },
         { group: '素菜', count: 1 },
-        { group: '汤羹', count: 1 },
       ];
   const avoidDays = Math.max(0, Number(body.avoidDays) || 0);
   const effort = body.effort && body.effort !== '全部' ? body.effort : null;
@@ -206,7 +234,7 @@ function runRandomMeal(body) {
       if (usedIds.has(d.id)) return false;
       if (!matchesGroup(d, group)) return false;
       if (useAvoid && isWithinRecentDays(d.lastCookedAt, avoidDays)) return false;
-      if (useEffort && effort && d.effort !== effort) return false;
+      if (useEffort && effort && !matchesEffortFilter(d, effort, group)) return false;
       if (useIngredient && ingredient) {
         const hay = [...d.mainIngredients, ...d.seasonings, d.name, ...d.aliases].join(' ').toLowerCase();
         if (!hay.includes(ingredient)) return false;
@@ -311,6 +339,49 @@ async function handleApi(req, res, pathname, urlObj) {
       { ok: true },
       { 'Set-Cookie': auth.buildSessionCookieHeader(req, true) }
     );
+  }
+
+  // Public meal-picker APIs (password-free frontend; admin/settings/uploads remain protected)
+  if (req.method === 'GET' && pathname === '/api/public/dishes') {
+    const allDishes = store.listDishes();
+    const categoryCounts = {};
+    for (const c of CATEGORIES) categoryCounts[c] = 0;
+    for (const d of allDishes) {
+      categoryCounts[d.category] = (categoryCounts[d.category] || 0) + 1;
+    }
+    return sendJson(res, 200, {
+      dishes: allDishes.map((d) => ({
+        id: d.id,
+        name: d.name,
+        category: d.category,
+        effort: d.effort,
+        mainIngredients: d.mainIngredients,
+        seasonings: d.seasonings,
+        tags: d.tags,
+        notes: d.notes,
+        coverImage: d.coverImage,
+        timesCooked: d.timesCooked,
+        lastCookedAt: d.lastCookedAt,
+      })),
+      totalCount: allDishes.length,
+      categoryCounts,
+      categories: CATEGORIES,
+      efforts: EFFORTS,
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/public/random') {
+    const body = await readJsonBody(req, 128 * 1024);
+    const result = runRandomMeal(body);
+    return sendJson(res, 200, result);
+  }
+
+  if (req.method === 'POST' && pathname === '/api/public/cook') {
+    const rate = checkPublicCookRateLimit(req);
+    if (!rate.allowed) return sendJson(res, 429, { error: rate.message });
+    const body = await readJsonBody(req, 128 * 1024);
+    const result = store.recordCookedMeal(body.dishIds, body.mealDate, body.mealSlot);
+    return sendJson(res, 201, result);
   }
 
   // All remaining API routes require valid family session
@@ -698,21 +769,30 @@ const server = http.createServer(async (req, res) => {
       return await handleApi(req, res, pathname, urlObj);
     }
 
-    // Authenticated meal photo serving (strictly guarded against path traversal & unauthenticated access)
+    // Upload serving: full table photos require auth; active dish covers are public for the password-free frontend
     if (pathname.startsWith('/uploads/')) {
-      if (!auth.isAuthenticated(req)) {
-        res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Unauthorized');
-        return;
-      }
       const basename = path.basename(pathname.slice('/uploads/'.length));
       if (!basename || basename.includes('..')) {
         res.writeHead(400);
         res.end('Bad Request');
         return;
       }
+      const isAuthed = auth.isAuthenticated(req);
+      if (!isAuthed) {
+        const isPublicDishCover = store.listDishes().some((d) => d.coverImage === basename);
+        if (!isPublicDishCover) {
+          res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Unauthorized');
+          return;
+        }
+      }
       const target = path.join(UPLOADS_DIR, basename);
-      return serveStaticFile(res, target, 'private, max-age=86400');
+      return serveStaticFile(res, target, isAuthed ? 'private, max-age=86400' : 'public, max-age=86400');
+    }
+
+    // Admin dashboard route (/admin -> public/admin.html)
+    if (pathname === '/admin' || pathname === '/admin/') {
+      return serveStaticFile(res, path.join(PUBLIC_DIR, 'admin.html'));
     }
 
     // Public static frontend assets
