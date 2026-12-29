@@ -2335,4 +2335,421 @@ html, body {
     padding: 9px 11px;
     font-size: 12px;
   }
+  .pick-toolbar {
+    padding: 8px;
+    gap: 7px;
+  }
+  .pick-wall-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .wall-card {
+    padding: 5px;
+    border-radius: 14px;
+    gap: 5px;
+  }
+  .wall-card-name {
+    font-size: 12px;
+  }
+  .wall-card-sub {
+    font-size: 10px;
+  }
+  .wall-cat-badge {
+    display: none;
+  }
+  .pick-dock {
+    width: 100%;
+    flex-direction: column;
+    border-radius: 22px;
+    padding: 8px;
+    gap: 7px;
+  }
+  .pick-tray-info {
+    width: 100%;
+  }
+  .pick-dock-actions {
+    width: 100%;
+  }
+  .pick-dock-actions > button {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+/* ================= Compact Scope Switch (一餐 | 全天) ================= */
+.scope-switch {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(45, 34, 24, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  flex-shrink: 0;
+}
+
+.scope-pill {
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.scope-pill.active {
+  background: #FFFFFF;
+  color: var(--ink-1);
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(28, 22, 16, 0.09);
+}
+
+/* ================= Full-Screen Self-Pick Dish Wall (Page 2: 👆 自选点菜) ================= */
+.pick-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.2dvh, 13px);
+  overflow: hidden;
+}
+
+.pick-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 8px 12px;
+  border-radius: 20px;
+  background: rgba(255, 253, 249, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  box-shadow: 0 6px 20px rgba(34, 24, 14, 0.05);
+  flex-shrink: 0;
+}
+
+.pick-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.wall-meal-seg {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(200, 75, 49, 0.09);
+  border: 1px solid rgba(200, 75, 49, 0.16);
+}
+
+.wall-meal-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wall-meal-btn.active {
+  background: #FFFFFF;
+  color: var(--accent);
+  box-shadow: 0 2px 6px rgba(200, 75, 49, 0.14);
+}
+
+.wall-cat-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  flex: 1 1 auto;
+  min-width: 160px;
+  scrollbar-width: none;
+}
+
+.wall-cat-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.wall-cat-btn {
+  border: 1px solid rgba(45, 34, 24, 0.08);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 11px;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.wall-cat-btn:hover {
+  background: #FFFFFF;
+  color: var(--ink-1);
+}
+
+.wall-cat-btn.active {
+  background: var(--obsidian);
+  border-color: var(--obsidian);
+  color: #FFFBF6;
+  font-weight: 600;
+}
+
+.wall-search-wrap {
+  flex: 0 0 180px;
+}
+
+.wall-search-input {
+  width: 100%;
+  border: 1px solid rgba(45, 34, 24, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--ink-1);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  padding: 6px 12px;
+  outline: none;
+}
+
+.wall-search-input:focus {
+  border-color: var(--obsidian);
+  background: #FFFFFF;
+}
+
+.pick-wall-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+  gap: 13px;
+  padding: 2px 4px 10px;
+  align-content: start;
+}
+
+.wall-card {
+  border: 1.5px solid rgba(255, 255, 255, 0.90);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 252, 247, 0.64) 100%);
+  border-radius: 20px;
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  cursor: pointer;
+  text-align: left;
+  position: relative;
+  box-shadow: 0 10px 26px -12px rgba(42, 31, 20, 0.10), inset 0 1px 0 #FFFFFF;
+  transition: transform 0.15s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.wall-card:hover {
+  transform: translateY(-2px);
+}
+
+.wall-card:active {
+  transform: scale(0.97);
+}
+
+.wall-card.is-selected {
+  border-color: var(--accent);
+  background: linear-gradient(155deg, #FFF9F5 0%, #FFF2EB 100%);
+  box-shadow: 0 12px 28px -10px rgba(200, 75, 49, 0.24), 0 0 0 1.5px rgba(200, 75, 49, 0.22);
+}
+
+.wall-photo {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #F6F0E6;
+  position: relative;
+}
+
+.wall-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wall-cat-badge {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(255, 253, 249, 0.90);
+  color: var(--ink-1);
+}
+
+.wall-picked-badge {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--accent);
+  color: #FFFBF6;
+  box-shadow: 0 4px 12px rgba(200, 75, 49, 0.34);
+}
+
+.wall-picked-badge.badge-lunch {
+  background: #C86D1A;
+}
+
+.wall-picked-badge.badge-dinner {
+  background: #35507D;
+}
+
+.wall-card-meta {
+  padding: 0 3px 1px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wall-card-name {
+  font-family: var(--font-serif);
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ink-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wall-card-sub {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Bottom Floating Selection Tray Dock */
+.pick-dock {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px 7px 14px;
+}
+
+.pick-tray-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pick-tray-thumbs {
+  display: flex;
+  align-items: center;
+  padding-left: 6px;
+}
+
+.pick-tray-thumbs img {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #FFFFFF;
+  background: #F6F0E6;
+  margin-left: -8px;
+  box-shadow: 0 2px 6px rgba(24, 18, 12, 0.12);
+}
+
+.pick-tray-more {
+  margin-left: -6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(28, 24, 21, 0.80);
+  color: #FFFBF6;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #FFFFFF;
+}
+
+.pick-tray-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pick-tray-text strong {
+  font-size: 13.5px;
+  color: var(--ink-1);
+  white-space: nowrap;
+}
+
+.pick-tray-sub {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-clear-btn {
+  border: none;
+  background: rgba(45, 34, 24, 0.07);
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dock-clear-btn:hover {
+  background: rgba(200, 75, 49, 0.12);
+  color: var(--accent);
+}
+
+.pick-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.pick-poster-hero:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+@media (max-width: 960px) and (min-width: 641px) {
+  .pick-wall-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .wall-search-wrap {
+    flex: 1 1 160px;
+  }
 }
