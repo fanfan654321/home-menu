@@ -298,8 +298,28 @@
     }
   }
 
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('读取图片失败'));
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function isLikelyImageFile(file) {
+    if (!file) return false;
+    if (file.type && file.type.startsWith('image/')) return true;
+    return /\.(heic|heif|jpg|jpeg|png|webp|avif|gif)$/i.test(file.name || '');
+  }
+
+  function isHeicFile(file) {
+    if (!file) return false;
+    return /heic|heif/i.test(file.type || '') || /\.(heic|heif)$/i.test(file.name || '');
+  }
+
   async function handleInboxFiles(fileList) {
-    const files = [...(fileList || [])].filter((f) => f && f.type.startsWith('image/'));
+    const files = [...(fileList || [])].filter(isLikelyImageFile);
     if (!files.length) return;
     const prog = $('inbox-upload-progress');
     prog.classList.remove('hidden');
@@ -307,12 +327,24 @@
     let okCount = 0;
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      prog.textContent = `正在静默上传第 ${i + 1} / ${files.length} 张：${f.name}…`;
+      const heic = isHeicFile(f);
+      prog.textContent = heic
+        ? `正在上传并自动转换 HEIC 第 ${i + 1} / ${files.length} 张：${f.name}…`
+        : `正在静默上传第 ${i + 1} / ${files.length} 张：${f.name}…`;
       try {
-        const [takenDate, dataUrl] = await Promise.all([
-          extractPhotoDate(f),
-          compressImageFile(f, 1800, 0.90),
-        ]);
+        const takenDate = await extractPhotoDate(f);
+        let dataUrl;
+        if (heic) {
+          // Send raw HEIC directly to fnOS server for lossless libheif -> JPEG + EXIF extraction!
+          dataUrl = await readFileAsDataUrl(f);
+        } else {
+          try {
+            dataUrl = await compressImageFile(f, 1800, 0.90);
+          } catch (_) {
+            // If browser cannot decode image (e.g. renamed HEIC/AVIF), fall back to raw upload!
+            dataUrl = await readFileAsDataUrl(f);
+          }
+        }
         await api('/api/inbox', {
           method: 'POST',
           body: JSON.stringify({

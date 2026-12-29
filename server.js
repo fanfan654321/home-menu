@@ -1,8 +1,10 @@
 'use strict';
 
+const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
 const { URL } = require('node:url');
 
@@ -64,6 +66,8 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
   '.ico': 'image/x-icon',
 };
 
@@ -128,12 +132,101 @@ function serveStaticFile(res, filePath, cacheControl = 'no-cache') {
   fs.createReadStream(filePath).pipe(res);
 }
 
+function isHeicBuffer(buf, mimeType = '', originalName = '') {
+  if (/heic|heif/i.test(mimeType) || /\.(heic|heif)$/i.test(originalName || '')) return true;
+  if (Buffer.isBuffer(buf) && buf.length >= 12 && buf.slice(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.slice(8, 24).toString('ascii').toLowerCase();
+    if (/heic|heix|hevc|hevx|mif1|msf1|heif/.test(brand)) return true;
+  }
+  return false;
+}
+
+function extractExifDateFromBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 32) return '';
+  try {
+    // Scan first 512KB for ASCII EXIF timestamp "YYYY:MM:DD HH:MM:SS"
+    const head = buf.slice(0, Math.min(buf.length, 524288)).toString('latin1');
+    const rx = /(20\d{2}):(0[1-9]|1[0-2]):(0[1-9]|[12]\d|3[01]) [0-2]\d:[0-5]\d:[0-5]\d/g;
+    const matches = [];
+    let m;
+    while ((m = rx.exec(head)) !== null) {
+      matches.push(`${m[1]}-${m[2]}-${m[3]}`);
+      if (matches.length >= 6) break;
+    }
+    if (matches.length) return matches[0];
+  } catch (_) {}
+  return '';
+}
+
+function convertHeicBufferToJpeg(buf) {
+  const tmpId = `heic-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  const tmpIn = path.join(os.tmpdir(), `${tmpId}.heic`);
+  const tmpOut = path.join(os.tmpdir(), `${tmpId}.jpg`);
+  try {
+    fs.writeFileSync(tmpIn, buf);
+    try {
+      // Alpine Linux Docker (libheif-tools)
+      execFileSync('heif-convert', ['-q', '90', tmpIn, tmpOut], { timeout: 25000, stdio: 'ignore' });
+    } catch (_) {
+      // macOS native fallback
+      execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '90', tmpIn, '--out', tmpOut], {
+        timeout: 25000,
+        stdio: 'ignore',
+      });
+    }
+    // heif-convert may write tmpOut or tmpId-1.jpg for burst/depth HEIC
+    const outPath = fs.existsSync(tmpOut)
+      ? tmpOut
+      : path.join(os.tmpdir(), `${tmpId}-1.jpg`);
+    if (fs.existsSync(outPath)) {
+      const jpgBuf = fs.readFileSync(outPath);
+      try { fs.unlinkSync(outPath); } catch (_) {}
+      if (jpgBuf.length > 0) return jpgBuf;
+    }
+  } catch (_) {
+    // Fallback gracefully to storing raw HEIC if no converter binary exists
+  } finally {
+    try { if (fs.existsSync(tmpIn)) fs.unlinkSync(tmpIn); } catch (_) {}
+    try { if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut); } catch (_) {}
+  }
+  return null;
+}
+
+function saveInboxDataUrl(dataUrl, originalName = '') {
+  const match = /^data:([^;,]*);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(dataUrl || '').trim());
+  if (!match) {
+    throw new Error('图片数据格式无效，请重新选择照片');
+  }
+  const mimeType = (match[1] || '').toLowerCase().trim();
+  const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+  if (!buf.length) throw new Error('图片内容为空');
+  if (buf.length > 22 * 1024 * 1024) {
+    throw new Error('单张照片不能超过 22MB');
+  }
+  const exifDate = extractExifDateFromBuffer(buf);
+
+  if (isHeicBuffer(buf, mimeType, originalName)) {
+    const converted = convertHeicBufferToJpeg(buf);
+    if (converted) {
+      const filename = saveImageBuffer(converted, 'image/jpeg', 'inbox');
+      return { filename, exifDate, convertedFromHeic: true };
+    }
+    const filename = `inbox-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.heic`;
+    fs.writeFileSync(path.join(UPLOADS_DIR, filename), buf);
+    return { filename, exifDate, convertedFromHeic: false };
+  }
+
+  const safeMime = mimeType === 'image/png' ? 'image/png' : mimeType === 'image/webp' ? 'image/webp' : 'image/jpeg';
+  const filename = saveImageBuffer(buf, safeMime, 'inbox');
+  return { filename, exifDate, convertedFromHeic: false };
+}
+
 function saveImageBuffer(buf, mimeType, prefix = '') {
   if (!Buffer.isBuffer(buf) || !buf.length) {
     throw new Error('图片内容为空');
   }
-  if (buf.length > 10 * 1024 * 1024) {
-    throw new Error('单张图片压缩后不能超过 10MB');
+  if (buf.length > 20 * 1024 * 1024) {
+    throw new Error('单张图片压缩后不能超过 20MB');
   }
   const ext = mimeType === 'image/png' ? '.png' : mimeType === 'image/webp' ? '.webp' : '.jpg';
   const tag = prefix ? `${prefix}-` : '';
@@ -613,18 +706,21 @@ async function handleApi(req, res, pathname, urlObj) {
   }
 
   if (req.method === 'POST' && pathname === '/api/inbox') {
-    const body = await readJsonBody(req, 18 * 1024 * 1024);
+    const body = await readJsonBody(req, 32 * 1024 * 1024);
     if (!body.imageDataUrl) {
       return sendJson(res, 400, { error: '请先选择要上传的照片' });
     }
-    const filename = saveUploadedDataUrl(body.imageDataUrl, 'inbox');
+    const saved = saveInboxDataUrl(body.imageDataUrl, body.originalName || '');
+    const bestDate =
+      saved.exifDate ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(String(body.takenDate || '').trim()) ? String(body.takenDate).trim() : '');
     const item = store.addInboxPhoto({
-      filename,
+      filename: saved.filename,
       originalName: body.originalName || '',
-      takenDate: body.takenDate || '',
+      takenDate: bestDate,
       note: body.note || '',
     });
-    return sendJson(res, 201, { item });
+    return sendJson(res, 201, { item, convertedFromHeic: saved.convertedFromHeic });
   }
 
   const inboxMatch = /^\/api\/inbox\/(\d+)$/.exec(pathname);

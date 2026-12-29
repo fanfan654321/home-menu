@@ -2,7 +2,9 @@ FROM node:22-alpine
 
 WORKDIR /app
 
-# 零第三方依赖，无需联网安装 npm 包，x86_64 与 ARM64 飞牛 NAS 均可秒速构建
+# 支持苹果 iPhone .HEIC/.HEIF 照片自动无损转 JPG 预览与入库（x86_64 与 ARM64 飞牛 NAS 均支持）
+RUN apk add --no-cache libheif-tools
+
 COPY package.json server.js ./
 COPY src ./src
 COPY public ./public
