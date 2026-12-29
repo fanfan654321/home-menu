@@ -67,10 +67,15 @@
           <span class="nav-label">菜谱库</span>
           <span class="nav-badge" id="badge-dishes">0</span>
         </button>
+        <button type="button" class="nav-item" data-view="inbox">
+          <span class="nav-icon">📥</span>
+          <span class="nav-label">传图待入库</span>
+          <span class="nav-badge nav-badge-accent" id="badge-inbox">0</span>
+        </button>
         <button type="button" class="nav-item" data-view="dedup">
           <span class="nav-icon">🔁</span>
           <span class="nav-label">去重核查</span>
-          <span class="nav-badge nav-badge-accent" id="badge-dedup">0</span>
+          <span class="nav-badge" id="badge-dedup">0</span>
         </button>
         <button type="button" class="nav-item" data-view="meals">
           <span class="nav-icon">📅</span>
@@ -79,7 +84,7 @@
         </button>
         <button type="button" class="nav-item" data-view="upload">
           <span class="nav-icon">📷</span>
-          <span class="nav-label">拍桌录菜</span>
+          <span class="nav-label">手动录菜</span>
         </button>
         <button type="button" class="nav-item" data-view="settings">
           <span class="nav-icon">⚙️</span>
@@ -106,9 +111,10 @@
         </div>
         <nav class="mobile-pills" id="mobile-nav">
           <button type="button" class="m-pill active" data-view="cookbook">菜谱库</button>
+          <button type="button" class="m-pill" data-view="inbox">📥 传图待入库</button>
           <button type="button" class="m-pill" data-view="dedup">去重核查</button>
           <button type="button" class="m-pill" data-view="meals">餐桌日记</button>
-          <button type="button" class="m-pill" data-view="upload">拍桌录菜</button>
+          <button type="button" class="m-pill" data-view="upload">手动录菜</button>
           <button type="button" class="m-pill" data-view="settings">设置</button>
         </nav>
       </header>
@@ -145,6 +151,51 @@
           </div>
 
           <div id="dish-grid" class="dish-grid"></div>
+        </section>
+
+        <!-- VIEW 1.5: PHOTO STAGING INBOX (Upload silently now, AI processes in batch later!) -->
+        <section id="view-inbox" class="view-pane">
+          <div class="view-head">
+            <div>
+              <h1 class="view-title">传图待入库（AI 暂存箱）</h1>
+              <p class="view-desc">随手把新拍的多天餐桌照直接传到这里，系统不做任何识别处理，自动保留拍摄日期。攒够几张直接告诉助手「把待入库的新图处理入库」，一次帮你全部抠图、生图、分类入库。</p>
+            </div>
+            <button type="button" id="btn-refresh-inbox" class="btn btn-glass">刷新列表</button>
+          </div>
+
+          <div class="panel-glass">
+            <label for="inbox-photo-input" id="inbox-dropzone" class="dropzone">
+              <input id="inbox-photo-input" type="file" accept="image/*" multiple class="sr-only" />
+              <div class="dropzone-icon">📥</div>
+              <div class="dropzone-title">点击选图或把餐桌照片拖到这里（支持多天批量选图）</div>
+              <div class="dropzone-hint">自动读取照片拍摄日期（EXIF），高清原图直存飞牛 NAS，不做任何 AI 动作</div>
+            </label>
+            <div id="inbox-upload-progress" class="inbox-progress hidden"></div>
+          </div>
+
+          <div class="kpi-row kpi-row-2">
+            <div class="kpi-card">
+              <span class="kpi-label">待助手入库</span>
+              <strong class="kpi-val" id="inbox-pending-count">0 张</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">已完成入库</span>
+              <strong class="kpi-val" id="inbox-processed-count">0 张</strong>
+            </div>
+          </div>
+
+          <div id="inbox-pending-grid" class="inbox-grid"></div>
+
+          <details id="inbox-done-wrap" class="panel-glass details-card hidden">
+            <summary class="details-summary">
+              <div>
+                <strong>已处理入库的历史原图</strong>
+                <small>已完成抠图、封面精修与入库的暂存记录</small>
+              </div>
+              <span class="status-pill" id="inbox-done-pill">0 张</span>
+            </summary>
+            <div id="inbox-done-grid" class="inbox-grid inbox-grid-done"></div>
+          </details>
         </section>
 
         <!-- VIEW 2: DEDUP AUDIT & RESTORE -->

@@ -162,6 +162,18 @@ function createDatabase(dataDir) {
       UNIQUE(meal_id, dish_id)
     );
 
+    CREATE TABLE IF NOT EXISTS photo_inbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      filename TEXT NOT NULL,
+      original_name TEXT NOT NULL DEFAULT '',
+      taken_date TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      meal_id INTEGER,
+      created_at TEXT NOT NULL,
+      processed_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS dedup_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       source_name TEXT NOT NULL,
@@ -535,18 +547,31 @@ function createDatabase(dataDir) {
     };
   }
 
-  function recordCookedMeal(dishIds, mealDate, mealSlot) {
+  function recordCookedMeal(dishIds, mealDate, mealSlot, note = '随机菜单打卡') {
     const effectiveDate = mealDate || formatDateOffset(0);
-    const effectiveSlot = ['早餐', '午餐', '晚餐', '加餐', '正餐'].includes(mealSlot) ? mealSlot : '正餐';
+    const effectiveSlot = ['早餐', '午餐', '晚餐', '加餐', '正餐', '全天'].includes(mealSlot) ? mealSlot : '正餐';
     const now = new Date().toISOString();
 
     const validDishes = (dishIds || []).map((id) => getDishById(id)).filter(Boolean);
     if (validDishes.length === 0) throw new Error('请选择至少一道菜');
 
+    // Idempotent check: if the exact same dish set was already recorded for this date & slot, avoid double-counting!
+    const targetKey = validDishes.map((d) => d.id).sort((a, b) => a - b).join(',');
+    const sameDayMeals = db
+      .prepare('SELECT id FROM meals WHERE meal_date = ? AND meal_slot = ? ORDER BY id DESC LIMIT 10')
+      .all(effectiveDate, effectiveSlot);
+    const dishIdStmt = db.prepare('SELECT dish_id FROM meal_dishes WHERE meal_id = ? ORDER BY dish_id ASC');
+    for (const m of sameDayMeals) {
+      const existingKey = dishIdStmt.all(m.id).map((r) => r.dish_id).join(',');
+      if (existingKey === targetKey) {
+        return { mealId: m.id, mealDate: effectiveDate, count: validDishes.length, deduplicated: true };
+      }
+    }
+
     const mealRes = db.prepare(`
       INSERT INTO meals (meal_date, meal_slot, image_path, notes, created_at)
-      VALUES (?, ?, '', '随机菜单打卡', ?)
-    `).run(effectiveDate, effectiveSlot, now);
+      VALUES (?, ?, '', ?, ?)
+    `).run(effectiveDate, effectiveSlot, String(note || '菜单打卡').slice(0, 120), now);
     const mealId = Number(mealRes.lastInsertRowid);
 
     for (const d of validDishes) {
@@ -558,7 +583,104 @@ function createDatabase(dataDir) {
       db.prepare('INSERT OR IGNORE INTO meal_dishes (meal_id, dish_id) VALUES (?, ?)').run(mealId, d.id);
     }
 
-    return { mealId, mealDate: effectiveDate, count: validDishes.length };
+    return { mealId, mealDate: effectiveDate, count: validDishes.length, deduplicated: false };
+  }
+
+  function hydrateInboxRow(r) {
+    if (!r) return null;
+    return {
+      id: r.id,
+      filename: r.filename,
+      url: `/uploads/${encodeURIComponent(r.filename)}`,
+      originalName: r.original_name || '',
+      takenDate: r.taken_date || '',
+      note: r.note || '',
+      status: r.status || 'pending',
+      mealId: r.meal_id || null,
+      createdAt: r.created_at,
+      processedAt: r.processed_at || null,
+    };
+  }
+
+  function addInboxPhoto({ filename, originalName = '', takenDate = '', note = '' }) {
+    const cleanFile = path.basename(String(filename || ''));
+    if (!cleanFile) throw new Error('图片文件名无效');
+    const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(String(takenDate || '').trim())
+      ? String(takenDate).trim()
+      : formatDateOffset(0);
+    const now = new Date().toISOString();
+    const res = db
+      .prepare(`
+        INSERT INTO photo_inbox (filename, original_name, taken_date, note, status, created_at)
+        VALUES (?, ?, ?, ?, 'pending', ?)
+      `)
+      .run(cleanFile, String(originalName || '').slice(0, 180), cleanDate, String(note || '').slice(0, 300), now);
+    return getInboxPhotoById(Number(res.lastInsertRowid));
+  }
+
+  function getInboxPhotoById(id) {
+    const row = db.prepare('SELECT * FROM photo_inbox WHERE id = ?').get(Number(id));
+    return hydrateInboxRow(row);
+  }
+
+  function listInboxPhotos(status = 'all') {
+    const validStatus = ['pending', 'processed'].includes(status) ? status : 'all';
+    const rows =
+      validStatus === 'all'
+        ? db
+            .prepare(`
+              SELECT * FROM photo_inbox
+              ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, taken_date DESC, id DESC
+            `)
+            .all()
+        : db
+            .prepare('SELECT * FROM photo_inbox WHERE status = ? ORDER BY taken_date DESC, id DESC')
+            .all(validStatus);
+    const counts = db
+      .prepare("SELECT status, COUNT(*) AS cnt FROM photo_inbox GROUP BY status")
+      .all();
+    let pendingCount = 0;
+    let processedCount = 0;
+    for (const c of counts) {
+      if (c.status === 'pending') pendingCount = c.cnt;
+      if (c.status === 'processed') processedCount = c.cnt;
+    }
+    return {
+      items: rows.map(hydrateInboxRow),
+      pendingCount,
+      processedCount,
+    };
+  }
+
+  function updateInboxPhoto(id, patch = {}) {
+    const existing = getInboxPhotoById(id);
+    if (!existing) return null;
+    const nextDate =
+      patch.takenDate !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(String(patch.takenDate).trim())
+        ? String(patch.takenDate).trim()
+        : existing.takenDate;
+    const nextNote = patch.note !== undefined ? String(patch.note || '').slice(0, 300) : existing.note;
+    const nextStatus =
+      patch.status && ['pending', 'processed'].includes(patch.status) ? patch.status : existing.status;
+    const nextMealId = patch.mealId !== undefined ? (patch.mealId ? Number(patch.mealId) : null) : existing.mealId;
+    const nextProcessedAt =
+      nextStatus === 'processed'
+        ? existing.processedAt || new Date().toISOString()
+        : null;
+
+    db.prepare(`
+      UPDATE photo_inbox
+      SET taken_date = ?, note = ?, status = ?, meal_id = ?, processed_at = ?
+      WHERE id = ?
+    `).run(nextDate, nextNote, nextStatus, nextMealId, nextProcessedAt, existing.id);
+    return getInboxPhotoById(existing.id);
+  }
+
+  function deleteInboxPhoto(id) {
+    const existing = getInboxPhotoById(id);
+    if (!existing) return { deleted: false, filename: '' };
+    db.prepare('DELETE FROM photo_inbox WHERE id = ?').run(existing.id);
+    return { deleted: true, filename: existing.filename };
   }
 
   function listMeals(limit = 50) {
@@ -766,6 +888,11 @@ function createDatabase(dataDir) {
     deleteMeal,
     listDedupOverview,
     splitMergedOccurrence,
+    addInboxPhoto,
+    getInboxPhotoById,
+    listInboxPhotos,
+    updateInboxPhoto,
+    deleteInboxPhoto,
     exportAllData,
     importDishesData,
   };

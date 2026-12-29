@@ -176,12 +176,17 @@ function matchesGroup(dish, group) {
   return dish.category === group;
 }
 
-function isWithinRecentDays(dateStr, days) {
+function isWithinRecentDays(dateStr, days, referenceDate = null) {
   if (!dateStr || !days || days <= 0) return false;
   const parsed = Date.parse(`${dateStr}T00:00:00Z`);
   if (Number.isNaN(parsed)) return false;
-  const diffDays = (Date.now() - parsed) / (24 * 60 * 60 * 1000);
-  return diffDays >= 0 && diffDays < days;
+  const refParsed = referenceDate && /^\d{4}-\d{2}-\d{2}$/.test(String(referenceDate).trim())
+    ? Date.parse(`${String(referenceDate).trim()}T00:00:00Z`)
+    : Date.now();
+  const refMs = Number.isNaN(refParsed) ? Date.now() : refParsed;
+  const diffDays = (refMs - parsed) / (24 * 60 * 60 * 1000);
+  // Avoid dishes eaten or pre-planned within `days` around the target meal date!
+  return Math.abs(diffDays) < days;
 }
 
 function matchesEffortFilter(dish, effort, group) {
@@ -253,6 +258,9 @@ function runRandomMeal(body) {
         { group: '素菜', count: 1 },
       ];
   const avoidDays = Math.max(0, Number(body.avoidDays) || 0);
+  const targetDate = typeof body.targetDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.targetDate.trim())
+    ? body.targetDate.trim()
+    : null;
   const effort = body.effort && body.effort !== '全部' ? body.effort : null;
   const ingredient = typeof body.ingredient === 'string' ? body.ingredient.trim().toLowerCase() : '';
   const usedIds = new Set(Array.isArray(body.excludeIds) ? body.excludeIds.map(Number) : []);
@@ -272,7 +280,7 @@ function runRandomMeal(body) {
     return allDishes.filter((d) => {
       if (usedIds.has(d.id)) return false;
       if (!matchesGroup(d, group)) return false;
-      if (useAvoid && isWithinRecentDays(d.lastCookedAt, avoidDays)) return false;
+      if (useAvoid && isWithinRecentDays(d.lastCookedAt, avoidDays, targetDate)) return false;
       if (useEffort && effort && !matchesEffortFilter(d, effort, group)) return false;
       if (useIngredient && ingredient) {
         const hay = [...d.mainIngredients, ...d.seasonings, d.name, ...d.aliases].join(' ').toLowerCase();
@@ -436,7 +444,7 @@ async function handleApi(req, res, pathname, urlObj) {
     const rate = checkPublicCookRateLimit(req);
     if (!rate.allowed) return sendJson(res, 429, { error: rate.message });
     const body = await readJsonBody(req, 128 * 1024);
-    const result = store.recordCookedMeal(body.dishIds, body.mealDate, body.mealSlot);
+    const result = store.recordCookedMeal(body.dishIds, body.mealDate, body.mealSlot, body.note);
     return sendJson(res, 201, result);
   }
 
@@ -596,6 +604,49 @@ async function handleApi(req, res, pathname, urlObj) {
     const body = await readJsonBody(req, 256 * 1024);
     const result = store.splitMergedOccurrence(body);
     return sendJson(res, 201, { ok: true, ...result });
+  }
+
+  // Raw photo staging inbox (upload silently now, let AI crop/classify/import later!)
+  if (req.method === 'GET' && pathname === '/api/inbox') {
+    const status = urlObj.searchParams.get('status') || 'all';
+    return sendJson(res, 200, store.listInboxPhotos(status));
+  }
+
+  if (req.method === 'POST' && pathname === '/api/inbox') {
+    const body = await readJsonBody(req, 18 * 1024 * 1024);
+    if (!body.imageDataUrl) {
+      return sendJson(res, 400, { error: '请先选择要上传的照片' });
+    }
+    const filename = saveUploadedDataUrl(body.imageDataUrl, 'inbox');
+    const item = store.addInboxPhoto({
+      filename,
+      originalName: body.originalName || '',
+      takenDate: body.takenDate || '',
+      note: body.note || '',
+    });
+    return sendJson(res, 201, { item });
+  }
+
+  const inboxMatch = /^\/api\/inbox\/(\d+)$/.exec(pathname);
+  if (inboxMatch) {
+    const id = Number(inboxMatch[1]);
+    if (req.method === 'PATCH') {
+      const body = await readJsonBody(req, 64 * 1024);
+      const item = store.updateInboxPhoto(id, body);
+      if (!item) return sendJson(res, 404, { error: '暂存照片不存在' });
+      return sendJson(res, 200, { item });
+    }
+    if (req.method === 'DELETE') {
+      const result = store.deleteInboxPhoto(id);
+      if (!result.deleted) return sendJson(res, 404, { error: '暂存照片不存在' });
+      if (result.filename) {
+        const target = path.join(UPLOADS_DIR, path.basename(result.filename));
+        try {
+          if (fs.existsSync(target)) fs.unlinkSync(target);
+        } catch (_) {}
+      }
+      return sendJson(res, 200, { ok: true });
+    }
   }
 
   // Upload a cropped dish cover or standalone dish image

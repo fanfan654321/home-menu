@@ -21,11 +21,6 @@
           label: '本餐 · 1荤 1素 1汤',
           slots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
         },
-        '2m1v1s': {
-          btn: '2荤1素1汤',
-          label: '本餐 · 2荤 1素 1汤',
-          slots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
-        },
         feast6: {
           btn: '🎉大餐',
           label: '本餐大餐 · 3荤 2素 1汤',
@@ -50,16 +45,10 @@
           dinnerSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }],
         },
         '2m2v2s': {
-          btn: '每餐1荤1素1汤',
+          btn: '各1荤1素1汤',
           label: '全天 · 午1荤1素1汤 + 晚1荤1素1汤',
           lunchSlots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
           dinnerSlots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }, { group: '汤羹', count: 1 }],
-        },
-        '3m2v': {
-          btn: '3荤2素',
-          label: '全天 · 午2荤1素 + 晚1荤1素',
-          lunchSlots: [{ group: '荤菜', count: 2 }, { group: '素菜', count: 1 }],
-          dinnerSlots: [{ group: '荤菜', count: 1 }, { group: '素菜', count: 1 }],
         },
         dayfeast: {
           btn: '🎉全天大餐',
@@ -71,8 +60,19 @@
     },
   };
 
+  function getDateOffsetIso(daysOffset = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + daysOffset);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
   const state = {
     mode: 'meal', // 'day' (left) | 'meal' (right)
+    planDate: getDateOffsetIso(1), // Default to TOMORROW (plan today, eat tomorrow!)
+    dragEnabled: false, // Default OFF so zero accidental drag!
     dishes: [],
     modeSettings: {
       meal: {
@@ -88,8 +88,12 @@
     avoidDays: 0,
     menusByMode: { meal: [], day: [] },
     cookedByMode: { meal: false, day: false },
+    savedMenuKey: '',
     isRolling: false,
-    pickerTargetIdx: null, // number for replace, 'append' for quick-add pick
+    detailTargetIdx: null,
+    pickerTargetIdx: null, // number for replace, 'append' for quick-add, 'multi' for full table builder
+    pickerMealTab: 'lunch',
+    pickerDraft: { meal: [], lunch: [], dinner: [] },
     pickerCat: '全部',
     pickerQuery: '',
     quickAddMeal: 'dinner',
@@ -137,28 +141,49 @@
     }, 2200);
   }
 
-  function formatTodayDate() {
-    const d = new Date();
+  function getTodayIso() {
+    return getDateOffsetIso(0);
+  }
+
+  function formatDateHuman(iso) {
+    if (!iso) return '';
+    const d = new Date(`${iso}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return iso;
     const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
     return `${d.getMonth() + 1}月${d.getDate()}日 ${weekdays[d.getDay()]}`;
   }
 
-  function getTodayIso() {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+  function getPlanDateTag(iso = state.planDate) {
+    if (iso === getDateOffsetIso(0)) return '今天';
+    if (iso === getDateOffsetIso(1)) return '明天';
+    if (iso === getDateOffsetIso(2)) return '后天';
+    return '';
+  }
+
+  function formatPlanDatePill(iso = state.planDate) {
+    const tag = getPlanDateTag(iso);
+    const human = formatDateHuman(iso);
+    return tag ? `${tag} · ${human}` : human;
+  }
+
+  function formatPlanDatePrefix(iso = state.planDate) {
+    if (iso === getDateOffsetIso(0)) return '今日';
+    if (iso === getDateOffsetIso(1)) return '明日';
+    if (iso === getDateOffsetIso(2)) return '后天';
+    const d = new Date(`${iso}T00:00:00`);
+    return Number.isNaN(d.getTime()) ? iso : `${d.getMonth() + 1}月${d.getDate()}日`;
   }
 
   function formatRelativeDate(dateStr) {
     if (!dateStr) return '尚未打卡';
     const todayIso = getTodayIso();
     if (dateStr === todayIso) return '今天吃过';
+    if (dateStr === getDateOffsetIso(1)) return '已排明天吃';
     const d1 = new Date(`${todayIso}T00:00:00`);
     const d2 = new Date(`${dateStr}T00:00:00`);
     const diff = Math.round((d1 - d2) / (24 * 60 * 60 * 1000));
     if (Number.isNaN(diff)) return dateStr;
+    if (diff < 0) return `已排 ${dateStr.slice(5)} 吃`;
     if (diff === 1) return '昨天吃过';
     if (diff > 1 && diff <= 30) return `${diff}天前吃过`;
     if (diff > 30) return '很久没吃';
@@ -262,30 +287,59 @@
         ([k, v]) =>
           `<button type="button" class="dock-pill ${set.preset === k ? 'active' : ''}" data-preset="${k}">${escapeHtml(v.btn)}</button>`
       ),
-      `<button type="button" class="dock-pill ${set.preset === 'custom' ? 'active' : ''}" data-preset="custom">自定义</button>`,
+      `<button type="button" class="dock-pill ${set.preset === 'custom' ? 'active' : ''}" data-preset="custom">参数⚙️</button>`,
     ].join('');
     container.innerHTML = html;
   }
 
   function renderActiveFilterChips() {
-    const box = $('active-filter-chips');
+    const box = $('active-filter-inline');
+    if (!box) return;
     const chips = [];
-    if (state.effort === '快手') chips.push('⚡ 快手');
-    if (state.effort === '硬菜') chips.push('🔥 硬菜');
-    if (state.avoidDays > 0) chips.push(`避开近${state.avoidDays}天`);
-    box.innerHTML = chips
-      .map((c) => `<button type="button" class="active-chip" data-open-prefs="1">${escapeHtml(c)}</button>`)
-      .join('');
+    if (state.effort === '快手') chips.push('⚡快手');
+    if (state.effort === '硬菜') chips.push('🔥硬菜');
+    if (state.avoidDays > 0) chips.push(`避${state.avoidDays}天`);
+    box.textContent = chips.length ? ` · ${chips.join(' ')}` : '';
+  }
+
+  function getCurrentMenuSignature() {
+    const ids = curMenu()
+      .map((x) => x.dish.id)
+      .sort((a, b) => a - b)
+      .join(',');
+    return `${state.planDate}|${state.mode}|${ids}`;
   }
 
   function setCookedUi(isCooked) {
     state.cookedByMode[state.mode] = isCooked;
-    const cfg = curCfg();
-    const btn = $('btn-cook');
-    const lbl = $('btn-cook-label');
-    btn.classList.toggle('is-cooked', isCooked);
-    btn.disabled = isCooked;
-    lbl.textContent = isCooked ? cfg.cookedLabel : cfg.cookLabel;
+    const btn = $('btn-poster');
+    const lbl = $('btn-poster-label');
+    const isSaved = isCooked && state.savedMenuKey === getCurrentMenuSignature();
+    if (btn) btn.classList.toggle('is-saved', isSaved);
+    if (lbl) lbl.textContent = isSaved ? '已存海报 ✓' : '出海报';
+  }
+
+  function syncDragToggleUi() {
+    const btn = $('btn-drag-toggle');
+    const lbl = $('drag-toggle-label');
+    const stage = $('menu-stage');
+    if (btn) {
+      btn.classList.toggle('is-active', state.dragEnabled);
+      btn.setAttribute('aria-pressed', state.dragEnabled ? 'true' : 'false');
+    }
+    if (lbl) lbl.textContent = state.dragEnabled ? '拖动中' : '拖动:关';
+    if (stage) stage.classList.toggle('drag-enabled', state.dragEnabled);
+  }
+
+  function syncPlanDateUi() {
+    const lbl = $('plan-date-label');
+    if (lbl) lbl.textContent = formatPlanDatePill(state.planDate);
+    const inp = $('plan-date-input');
+    if (inp) inp.value = state.planDate;
+    document.querySelectorAll('[data-date-offset]').forEach((b) => {
+      const target = getDateOffsetIso(Number(b.dataset.dateOffset));
+      b.classList.toggle('active-date-chip', target === state.planDate);
+    });
   }
 
   function syncUiState() {
@@ -320,6 +374,8 @@
     });
 
     $('combo-label').textContent = getComboLabel();
+    syncPlanDateUi();
+    syncDragToggleUi();
     setCookedUi(state.cookedByMode[state.mode]);
     renderActiveFilterChips();
 
@@ -392,9 +448,6 @@
           </button>
           <button type="button" class="glass-mini-btn" data-action="reroll" data-idx="${idx}" title="单换这道菜">
             <span>🔄</span><span class="btn-txt">换菜</span>
-          </button>
-          <button type="button" class="glass-mini-btn" data-action="pick" data-idx="${idx}" title="自己挑菜替换">
-            <span>👆</span><span class="btn-txt">自选</span>
           </button>
         </div>
       </div>
@@ -497,7 +550,7 @@
     updateScrollAllowance();
 
     if (isDayGrouped) {
-      stage.className = 'plate-gallery day-gallery';
+      stage.className = `plate-gallery day-gallery${state.dragEnabled ? ' drag-enabled' : ''}`;
       const lunchPairs = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart !== 'dinner');
       const dinnerPairs = items.map((entry, idx) => ({ entry, idx })).filter((x) => x.entry.mealPart === 'dinner');
 
@@ -557,7 +610,7 @@
         : len === 8
         ? 'feast-gallery feast-8'
         : 'feast-gallery feast-more';
-    stage.className = `plate-gallery ${countClass}`;
+    stage.className = `plate-gallery ${countClass}${state.dragEnabled ? ' drag-enabled' : ''}`;
 
     const existingCards = stage.querySelectorAll(':scope > .glass-card');
     const canReuse = existingCards.length === len;
@@ -667,6 +720,7 @@
               body: JSON.stringify({
                 slots: reqSlots,
                 avoidDays: state.avoidDays,
+                targetDate: state.planDate,
                 effort: state.effort,
                 excludeIds,
               }),
@@ -692,11 +746,6 @@
       setCurMenu(nextList);
       setCookedUi(false);
       renderNotices(res.notices || []);
-
-      const headlines = curCfg().headlines;
-      const curTitle = $('stage-headline').textContent;
-      const others = headlines.filter((h) => h !== curTitle);
-      $('stage-headline').textContent = others[Math.floor(Math.random() * others.length)] || headlines[0];
 
       const animIndices = nextList.map((e, i) => (!e.locked ? i : -1)).filter((i) => i >= 0);
       renderMenuStage({ animateIndices: withAnim ? animIndices : null });
@@ -731,6 +780,7 @@
           body: JSON.stringify({
             slots: [{ group: target.slotGroup || target.dish.category, count: 1 }],
             avoidDays: state.avoidDays,
+            targetDate: state.planDate,
             effort: state.effort,
             excludeIds,
           }),
@@ -767,7 +817,6 @@
     if (nextMode === state.mode) return;
     state.mode = nextMode;
     syncUiState();
-    $('stage-headline').textContent = curCfg().headlines[0];
     renderNotices([]);
 
     if (curMenu().length > 0) {
@@ -849,6 +898,7 @@
         body: JSON.stringify({
           slots: [{ group, count: 1 }],
           avoidDays: state.avoidDays,
+          targetDate: state.planDate,
           effort: state.effort,
           excludeIds,
         }),
@@ -1070,6 +1120,7 @@
     }
 
     stage.addEventListener('pointerdown', (e) => {
+      if (!state.dragEnabled) return; // Drag toggle is OFF by default -> ZERO accidental drags!
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       if (state.isRolling || curMenu().length <= 1) return;
       // Ignore interactive micro-buttons so tap-to-lock/reroll/pick/remove stays instant
@@ -1105,11 +1156,45 @@
     });
   }
 
-  // ================= Visual Self-Picker Modal (Hand-Pick Replace OR Append & Auto-Lock) =================
+  // ================= Visual Self-Picker Modal (Multi-Select Menu Builder + Single Replace/Append) =================
+  function openMultiPicker() {
+    state.pickerTargetIdx = 'multi';
+    state.pickerCat = '全部';
+    state.pickerQuery = '';
+    $('picker-search').value = '';
+
+    const list = curMenu();
+    if (state.mode === 'day') {
+      state.pickerDraft = {
+        meal: [],
+        lunch: list.filter((x) => x.mealPart !== 'dinner').map((x) => x.dish.id),
+        dinner: list.filter((x) => x.mealPart === 'dinner').map((x) => x.dish.id),
+      };
+      state.pickerMealTab = 'lunch';
+      $('picker-title').textContent = '自选全天菜单（午 / 晚餐）';
+      $('picker-sub').textContent = '直接勾选午餐与晚餐想吃的菜，不需要随机，选好一键上桌';
+      $('picker-meal-tabs').classList.remove('hidden');
+    } else {
+      state.pickerDraft = {
+        meal: list.map((x) => x.dish.id),
+        lunch: [],
+        dinner: [],
+      };
+      $('picker-title').textContent = '自选本餐菜单';
+      $('picker-sub').textContent = '点选任意几道想吃的菜（已选菜品再次点击可取消），选好直接上桌';
+      $('picker-meal-tabs').classList.add('hidden');
+    }
+    $('picker-multi-footer').classList.remove('hidden');
+    renderPickerContent();
+    $('picker-modal').classList.remove('hidden');
+  }
+
   function openDishPicker(idx) {
     state.pickerTargetIdx = idx;
     state.pickerQuery = '';
     $('picker-search').value = '';
+    $('picker-meal-tabs').classList.add('hidden');
+    $('picker-multi-footer').classList.add('hidden');
 
     if (idx === 'append') {
       state.pickerCat = '全部';
@@ -1133,6 +1218,25 @@
     $('picker-modal').classList.remove('hidden');
   }
 
+  function syncMultiPickerFooter() {
+    if (state.pickerTargetIdx !== 'multi') return;
+    if (state.mode === 'day') {
+      const ln = state.pickerDraft.lunch.length;
+      const dn = state.pickerDraft.dinner.length;
+      $('picker-lunch-count').textContent = String(ln);
+      $('picker-dinner-count').textContent = String(dn);
+      document.querySelectorAll('#picker-meal-tabs .picker-meal-tab').forEach((b) => {
+        b.classList.toggle('active', b.dataset.pickerMeal === state.pickerMealTab);
+      });
+      $('btn-picker-confirm').textContent = `确认上桌（午 ${ln} + 晚 ${dn}）`;
+      $('btn-picker-confirm').disabled = ln + dn === 0;
+    } else {
+      const n = state.pickerDraft.meal.length;
+      $('btn-picker-confirm').textContent = `确认上桌（共 ${n} 道）`;
+      $('btn-picker-confirm').disabled = n === 0;
+    }
+  }
+
   function renderPickerContent() {
     const cats = ['全部', '荤菜', '大荤', '小荤', '素菜', '汤羹', '主食', '凉菜'];
     $('picker-cat-pills').innerHTML = cats
@@ -1142,7 +1246,12 @@
       )
       .join('');
 
+    const isMulti = state.pickerTargetIdx === 'multi';
     const onTableIds = new Set(curMenu().map((x) => x.dish.id));
+    const lunchSet = new Set(state.pickerDraft.lunch);
+    const dinnerSet = new Set(state.pickerDraft.dinner);
+    const mealSet = new Set(state.pickerDraft.meal);
+
     const q = state.pickerQuery.trim().toLowerCase();
     const list = state.dishes.filter((d) => {
       if (state.pickerCat === '荤菜') {
@@ -1158,29 +1267,118 @@
     const grid = $('picker-grid');
     if (!list.length) {
       grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:30px;color:#8F8378;font-size:13px;">没有匹配的菜品</div>';
+      syncMultiPickerFooter();
       return;
     }
 
     grid.innerHTML = list
       .map((d) => {
         const src = coverSrc(d);
-        const onTable = onTableIds.has(d.id);
+        let tileCls = '';
+        let badge = '';
+        if (isMulti) {
+          if (state.mode === 'day') {
+            if (lunchSet.has(d.id)) {
+              tileCls = 'is-picked';
+              badge = '<span class="picker-on-badge">☀️ 午餐</span>';
+            } else if (dinnerSet.has(d.id)) {
+              tileCls = 'is-picked';
+              badge = '<span class="picker-on-badge">🌙 晚餐</span>';
+            }
+          } else if (mealSet.has(d.id)) {
+            tileCls = 'is-picked';
+            badge = '<span class="picker-on-badge">✓ 已选</span>';
+          }
+        } else if (onTableIds.has(d.id)) {
+          tileCls = 'on-table';
+          badge = '<span class="picker-on-badge">已在桌上</span>';
+        }
         return `
-          <button type="button" class="picker-tile ${onTable ? 'on-table' : ''}" data-choose-id="${d.id}">
+          <button type="button" class="picker-tile ${tileCls}" data-choose-id="${d.id}">
             ${src ? `<img src="${src}" alt="${escapeHtml(d.name)}" loading="lazy" decoding="async" />` : ''}
-            ${onTable ? '<span class="picker-on-badge">已在桌上</span>' : ''}
+            ${badge}
             <span class="picker-tile-name">${escapeHtml(d.name)}</span>
             <span class="picker-tile-sub">${escapeHtml(d.category)} · ${d.timesCooked || 1}次</span>
           </button>
         `;
       })
       .join('');
+    syncMultiPickerFooter();
+  }
+
+  async function confirmMultiPicker() {
+    const byId = new Map(state.dishes.map((d) => [d.id, d]));
+    let nextEntries = [];
+    if (state.mode === 'day') {
+      const lunch = state.pickerDraft.lunch
+        .map((id) => byId.get(id))
+        .filter(Boolean)
+        .map((dish) => ({ slotGroup: dish.category, dish, mealPart: 'lunch', locked: true }));
+      const dinner = state.pickerDraft.dinner
+        .map((id) => byId.get(id))
+        .filter(Boolean)
+        .map((dish) => ({ slotGroup: dish.category, dish, mealPart: 'dinner', locked: true }));
+      nextEntries = [...lunch, ...dinner];
+    } else {
+      nextEntries = state.pickerDraft.meal
+        .map((id) => byId.get(id))
+        .filter(Boolean)
+        .map((dish) => ({ slotGroup: dish.category, dish, mealPart: null, locked: true }));
+    }
+    if (!nextEntries.length) {
+      showToast('请至少选一道菜哦');
+      return;
+    }
+    $('picker-modal').classList.add('hidden');
+    await Promise.all(nextEntries.map((e) => preDecodeUrl(coverSrc(e.dish))));
+    setCurMenu(nextEntries);
+    setCookedUi(false);
+    syncCustomCountsFromMenu();
+    renderMenuStage({ animateIndices: nextEntries.map((_, i) => i) });
+    saveSession();
+    showToast(`已自选 ${nextEntries.length} 道菜上桌（均已自动锁定）`);
   }
 
   async function applyPickedDish(dishId) {
     const idx = state.pickerTargetIdx;
+    const idNum = Number(dishId);
+    if (idx === 'multi') {
+      if (state.mode === 'day') {
+        const curKey = state.pickerMealTab === 'dinner' ? 'dinner' : 'lunch';
+        const otherKey = curKey === 'lunch' ? 'dinner' : 'lunch';
+        const curArr = state.pickerDraft[curKey];
+        const pos = curArr.indexOf(idNum);
+        if (pos >= 0) {
+          curArr.splice(pos, 1);
+        } else {
+          if (state.pickerDraft.lunch.length + state.pickerDraft.dinner.length >= 16) {
+            showToast('全天最多选 16 道菜哦');
+            return;
+          }
+          // Move cleanly if it was in the other meal
+          const otherPos = state.pickerDraft[otherKey].indexOf(idNum);
+          if (otherPos >= 0) state.pickerDraft[otherKey].splice(otherPos, 1);
+          curArr.push(idNum);
+        }
+      } else {
+        const arr = state.pickerDraft.meal;
+        const pos = arr.indexOf(idNum);
+        if (pos >= 0) {
+          arr.splice(pos, 1);
+        } else {
+          if (arr.length >= 16) {
+            showToast('一桌最多选 16 道菜哦');
+            return;
+          }
+          arr.push(idNum);
+        }
+      }
+      renderPickerContent();
+      return;
+    }
+
     const list = curMenu();
-    const chosen = state.dishes.find((d) => d.id === Number(dishId));
+    const chosen = state.dishes.find((d) => d.id === idNum);
     if (idx === null || !chosen) return;
 
     if (idx === 'append') {
@@ -1237,6 +1435,7 @@
   function openDishDetail(idx) {
     const entry = curMenu()[idx];
     if (!entry) return;
+    state.detailTargetIdx = idx;
     const d = entry.dish;
     const img = $('detail-img');
     img.src = coverSrc(d);
@@ -1262,29 +1461,58 @@
     notesEl.textContent = d.notes || '';
     notesEl.classList.toggle('hidden', !d.notes);
 
+    const remBtn = $('btn-detail-remove');
+    if (remBtn) remBtn.classList.toggle('hidden', curMenu().length <= 1);
+
     $('detail-modal').classList.remove('hidden');
   }
 
-  async function handleCookCheckIn() {
+  async function commitMenuForPlanDate() {
     const list = curMenu();
-    if (!list.length || state.cookedByMode[state.mode]) return;
+    if (!list.length) return false;
+    const sig = getCurrentMenuSignature();
+    if (state.savedMenuKey === sig) {
+      return true; // Already recorded for this exact date + menu
+    }
     const dishIds = list.map((x) => x.dish.id);
-    const mealDate = getTodayIso();
+    const mealDate = state.planDate || getDateOffsetIso(1);
+    const mealSlot = state.mode === 'day' ? '全天' : '正餐';
     try {
-      await api('/api/public/cook', {
+      const res = await api('/api/public/cook', {
         method: 'POST',
-        body: JSON.stringify({ dishIds, mealDate, mealSlot: '正餐' }),
+        body: JSON.stringify({
+          dishIds,
+          mealDate,
+          mealSlot,
+          note: '保存海报自动确认菜单',
+        }),
       });
-      list.forEach((entry) => {
-        entry.dish.lastCookedAt = mealDate;
-        entry.dish.timesCooked = (entry.dish.timesCooked || 0) + 1;
-      });
+      if (!res.deduplicated) {
+        const byId = new Map(state.dishes.map((d) => [d.id, d]));
+        list.forEach((entry) => {
+          const nextLast = !entry.dish.lastCookedAt || mealDate >= entry.dish.lastCookedAt ? mealDate : entry.dish.lastCookedAt;
+          entry.dish.lastCookedAt = nextLast;
+          entry.dish.timesCooked = (entry.dish.timesCooked || 0) + 1;
+          const master = byId.get(entry.dish.id);
+          if (master) {
+            master.lastCookedAt = nextLast;
+            master.timesCooked = entry.dish.timesCooked;
+          }
+        });
+      }
+      state.savedMenuKey = sig;
       setCookedUi(true);
+      const badge = $('poster-checkin-badge');
+      if (badge) {
+        badge.textContent = `✓ 已记入「${formatPlanDatePill(mealDate)}」菜单，后续随机 3/7 天将自动避重`;
+        badge.classList.remove('hidden');
+      }
       renderMenuStage();
       saveSession();
-      showToast(state.mode === 'day' ? '已打卡今日全天菜单！' : '已记录今天这桌，祝用餐愉快！');
+      return true;
     } catch (err) {
-      showToast(err.message || '打卡失败');
+      showToast(err.message || '记入用餐日期失败');
+      return false;
     }
   }
 
@@ -1359,12 +1587,23 @@
   async function generateMenuPoster() {
     const items = curMenu();
     if (!items.length) return;
+    const planLabel = formatPlanDatePill(state.planDate);
+    const datePrefix = formatPlanDatePrefix(state.planDate);
+    const isDay = state.mode === 'day';
+    $('poster-title').textContent = `${datePrefix}${isDay ? '全天菜单' : '菜单海报'}`;
+    $('poster-sub').textContent = `保存图片后将自动记入「${planLabel}」，供后续 3/7 天避重`;
+    const badge = $('poster-checkin-badge');
+    if (badge) {
+      const alreadySaved = state.savedMenuKey === getCurrentMenuSignature();
+      badge.textContent = `✓ 已记入「${planLabel}」菜单，后续随机 3/7 天将自动避重`;
+      badge.classList.toggle('hidden', !alreadySaved);
+    }
+
     $('poster-modal').classList.remove('hidden');
     $('poster-loading').classList.remove('hidden');
     $('poster-img').classList.add('hidden');
 
     const count = items.length;
-    const isDay = state.mode === 'day';
     const hasMealParts = isDay && items.some((x) => x.mealPart === 'lunch' || x.mealPart === 'dinner');
     const groceries = isDay ? collectMergedGroceries(items) : [];
     const W = 1080;
@@ -1433,7 +1672,7 @@
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const pillText = `家味 · ${formatTodayDate()}`;
+    const pillText = `家味 · ${formatPlanDatePill(state.planDate)}`;
     ctx.font = '500 22px -apple-system, "Noto Sans SC", sans-serif';
     const pw = ctx.measureText(pillText).width + 44;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
@@ -1444,7 +1683,7 @@
 
     ctx.fillStyle = '#1C1815';
     ctx.font = '700 46px "Noto Serif SC", "Songti SC", serif';
-    ctx.fillText(isDay ? '今日全天菜单' : '今日推荐菜单', W / 2, 144);
+    ctx.fillText(isDay ? `${datePrefix}全天菜单` : `${datePrefix}推荐菜单`, W / 2, 144);
 
     ctx.fillStyle = '#7C7064';
     ctx.font = '500 22px -apple-system, "Noto Sans SC", sans-serif';
@@ -1630,7 +1869,7 @@
       ctx.textAlign = 'left';
       ctx.fillStyle = '#C84B31';
       ctx.font = '700 21px -apple-system, "Noto Sans SC", sans-serif';
-      ctx.fillText('🛒 今日买菜主料汇总（已自动去重）', padX + 24, gy + 34);
+      ctx.fillText(`🛒 ${datePrefix}买菜主料汇总（已自动去重）`, padX + 24, gy + 34);
 
       ctx.fillStyle = '#4A4038';
       ctx.font = '400 20px -apple-system, "Noto Sans SC", sans-serif';
@@ -1642,7 +1881,7 @@
     ctx.fillStyle = '#8A7E72';
     ctx.font = '500 21px -apple-system, "Noto Sans SC", sans-serif';
     ctx.fillText(
-      isDay ? '家味私有厨房  ·  今天全天就买这些菜行不行？' : '家味私有厨房  ·  今天吃这桌行不行？',
+      isDay ? `家味私有厨房  ·  ${datePrefix}全天就买这些菜行不行？` : `家味私有厨房  ·  ${datePrefix}吃这桌行不行？`,
       W / 2,
       H - 56
     );
@@ -1653,7 +1892,7 @@
       state.lastPosterBlob = blob;
       const shareBtn = $('btn-share-poster');
       if (navigator.canShare && blob) {
-        const testFile = new File([blob], 'today-menu.png', { type: 'image/png' });
+        const testFile = new File([blob], `home-menu-${state.planDate}.png`, { type: 'image/png' });
         shareBtn.classList.toggle('hidden', !navigator.canShare({ files: [testFile] }));
       }
     }, 'image/png');
@@ -1667,8 +1906,9 @@
   function buildTextMenu() {
     const items = curMenu();
     const isDay = state.mode === 'day';
+    const datePrefix = formatPlanDatePrefix(state.planDate);
     const lines = [
-      `🍽️ ${isDay ? '今日全天菜单' : '今日推荐菜单'}（${formatTodayDate()}）`,
+      `🍽️ ${datePrefix}${isDay ? '全天菜单' : '推荐菜单'}（${formatPlanDatePill(state.planDate)}）`,
       '',
     ];
     if (isDay) {
@@ -1686,12 +1926,12 @@
       if (groceries.length) {
         lines.push('', `🛒 买菜主料汇总：${groceries.join('、')}`);
       }
-      lines.push('', '今天全天吃这几道、一起去买菜行不行？');
+      lines.push('', `${datePrefix}全天吃这几道、一起去买菜行不行？`);
     } else {
       items.forEach((entry, i) => {
         lines.push(`${i + 1}. ${entry.dish.name}（${entry.dish.category}）`);
       });
-      lines.push('', '今天吃这几道行不行？');
+      lines.push('', `${datePrefix}吃这几道行不行？`);
     }
     return lines.join('\n');
   }
@@ -1699,13 +1939,15 @@
   function saveSession() {
     try {
       sessionStorage.setItem(
-        'home_menu_glass_v4',
+        'home_menu_glass_v5',
         JSON.stringify({
           mode: state.mode,
+          planDate: state.planDate,
           modeSettings: state.modeSettings,
           effort: state.effort,
           avoidDays: state.avoidDays,
           menusByMode: state.menusByMode,
+          savedMenuKey: state.savedMenuKey,
         })
       );
     } catch (_) {}
@@ -1713,10 +1955,14 @@
 
   function restoreSession() {
     try {
-      const raw = sessionStorage.getItem('home_menu_glass_v4');
+      const raw = sessionStorage.getItem('home_menu_glass_v5');
       if (!raw) return false;
       const parsed = JSON.parse(raw);
       if (parsed.mode === 'day' || parsed.mode === 'meal') state.mode = parsed.mode;
+      if (typeof parsed.planDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.planDate)) {
+        state.planDate = parsed.planDate;
+      }
+      if (parsed.savedMenuKey) state.savedMenuKey = parsed.savedMenuKey;
       if (parsed.modeSettings) {
         ['meal', 'day'].forEach((m) => {
           const saved = parsed.modeSettings[m];
@@ -1754,15 +2000,13 @@
       switchMode(btn.dataset.mode);
     });
 
-    // Dock presets
+    // Dock presets (3 top presets + "参数⚙️")
     $('preset-pills').addEventListener('click', (e) => {
       const btn = e.target.closest('.dock-pill');
       if (!btn) return;
       const p = btn.dataset.preset;
       const set = curSet();
       if (p === 'custom') {
-        set.preset = 'custom';
-        syncUiState();
         openPrefs();
         return;
       }
@@ -1771,9 +2015,59 @@
       rollMenu(true, true);
     });
 
-    $('btn-open-prefs').addEventListener('click', openPrefs);
-    $('active-filter-chips').addEventListener('click', (e) => {
-      if (e.target.closest('[data-open-prefs]')) openPrefs();
+    $('btn-combo-status').addEventListener('click', openPrefs);
+
+    // Date picker popover (defaults to Tomorrow)
+    const closeDatePopover = () => {
+      $('date-popover').classList.add('hidden');
+      $('btn-date-picker').setAttribute('aria-expanded', 'false');
+    };
+    $('btn-date-picker').addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeQuickAddPopover();
+      const pop = $('date-popover');
+      const open = pop.classList.contains('hidden');
+      pop.classList.toggle('hidden', !open);
+      $('btn-date-picker').setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    $('date-popover').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-date-offset]');
+      if (!btn) return;
+      state.planDate = getDateOffsetIso(Number(btn.dataset.dateOffset));
+      syncUiState();
+      closeDatePopover();
+      saveSession();
+      showToast(`已切换到「${formatPlanDatePill(state.planDate)}」`);
+    });
+    $('plan-date-input').addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      state.planDate = e.target.value;
+      syncUiState();
+      closeDatePopover();
+      saveSession();
+      showToast(`已切换到「${formatPlanDatePill(state.planDate)}」`);
+    });
+
+    // Drag-to-reorder toggle (OFF by default to prevent accidental touches!)
+    $('btn-drag-toggle').addEventListener('click', () => {
+      state.dragEnabled = !state.dragEnabled;
+      syncDragToggleUi();
+      showToast(state.dragEnabled ? '已开启拖动换位（也可点卡片右上角 ✕ 移除）' : '已关闭拖动，卡片防误触锁定');
+    });
+
+    // Prominent Bottom-Dock Self-Pick Button (Full Multi-Select Menu Builder!)
+    $('btn-self-pick').addEventListener('click', openMultiPicker);
+
+    // Dish Detail Modal Actions (Replace with specific dish / Remove from table)
+    $('btn-detail-replace').addEventListener('click', () => {
+      const idx = state.detailTargetIdx;
+      $('detail-modal').classList.add('hidden');
+      if (idx !== null && curMenu()[idx]) openDishPicker(idx);
+    });
+    $('btn-detail-remove').addEventListener('click', () => {
+      const idx = state.detailTargetIdx;
+      $('detail-modal').classList.add('hidden');
+      if (idx !== null && curMenu()[idx]) removeDishAt(idx);
     });
 
     $('custom-panel').addEventListener('click', (e) => {
@@ -1877,13 +2171,28 @@
     });
     document.addEventListener('click', (e) => {
       if (!e.target.closest('.add-dish-wrap')) closeQuickAddPopover();
+      if (!e.target.closest('.date-picker-wrap')) {
+        $('date-popover').classList.add('hidden');
+        $('btn-date-picker').setAttribute('aria-expanded', 'false');
+      }
     });
     window.addEventListener('resize', updateScrollAllowance);
 
-    // Enable silky touch & mouse drag-to-swap with live FLIP 让位!
+    // Enable silky touch & mouse drag-to-swap with live FLIP 让位 (only when state.dragEnabled = true!)
     setupDragReorder();
 
-    // Self-picker modal events
+    // Self-picker modal events (Multi-select + Single replace/append)
+    $('picker-meal-tabs').addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-picker-meal]');
+      if (!tab) return;
+      state.pickerMealTab = tab.dataset.pickerMeal;
+      renderPickerContent();
+    });
+    $('btn-picker-clear').addEventListener('click', () => {
+      state.pickerDraft = { meal: [], lunch: [], dinner: [] };
+      renderPickerContent();
+    });
+    $('btn-picker-confirm').addEventListener('click', confirmMultiPicker);
     $('picker-search').addEventListener('input', (e) => {
       state.pickerQuery = e.target.value;
       renderPickerContent();
@@ -1900,23 +2209,30 @@
       applyPickedDish(tile.dataset.chooseId);
     });
 
-    $('btn-cook').addEventListener('click', handleCookCheckIn);
     $('btn-poster').addEventListener('click', generateMenuPoster);
 
-    $('btn-download-poster').addEventListener('click', () => {
+    // Saving or Sharing the poster automatically records the dishes on state.planDate for 3/7-day anti-repeat!
+    $('btn-download-poster').addEventListener('click', async () => {
       if (!state.lastPosterDataUrl) return;
       const a = document.createElement('a');
       a.href = state.lastPosterDataUrl;
-      a.download = `家味-${getTodayIso()}-${state.mode === 'day' ? '全天菜单' : '今日菜单'}.png`;
+      a.download = `家味-${state.planDate}-${state.mode === 'day' ? '全天菜单' : '菜单'}.png`;
       a.click();
-      showToast('已保存高清菜单海报');
+      const recorded = await commitMenuForPlanDate();
+      showToast(
+        recorded
+          ? `已保存海报，并记入「${formatPlanDatePill(state.planDate)}」供后续避重`
+          : '已保存高清菜单海报'
+      );
     });
 
     $('btn-share-poster').addEventListener('click', async () => {
       if (!state.lastPosterBlob) return;
       try {
-        const file = new File([state.lastPosterBlob], `家味-${getTodayIso()}.png`, { type: 'image/png' });
+        const file = new File([state.lastPosterBlob], `家味-${state.planDate}.png`, { type: 'image/png' });
         await navigator.share({ title: curCfg().title, text: buildTextMenu(), files: [file] });
+        await commitMenuForPlanDate();
+        showToast(`已分享海报，并记入「${formatPlanDatePill(state.planDate)}」`);
       } catch (_) {}
     });
 
@@ -1947,13 +2263,13 @@
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeQuickAddPopover();
+        $('date-popover').classList.add('hidden');
         document.querySelectorAll('.glass-modal-backdrop').forEach((m) => m.classList.add('hidden'));
       }
     });
   }
 
   async function init() {
-    $('today-date-label').textContent = formatTodayDate();
     bindEvents();
 
     const restored = restoreSession();

@@ -3,6 +3,7 @@
     view: 'cookbook',
     dishes: [],
     meals: [],
+    inbox: { items: [], pendingCount: 0, processedCount: 0 },
     dedup: { totalGroups: 0, totalDedupSaves: 0, mergedGroups: [], logs: [] },
     categoryFilter: '全部',
     searchQuery: '',
@@ -54,6 +55,78 @@
     }
     if (!res.ok) throw new Error(data.error || `请求失败 (${res.status})`);
     return data;
+  }
+
+  function formatLocalDate(ts) {
+    const d = ts ? new Date(ts) : new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  // Lightweight client-side JPEG EXIF DateTimeOriginal extractor (zero dependencies!)
+  async function extractPhotoDate(file) {
+    try {
+      const slice = await file.slice(0, 131072).arrayBuffer();
+      const view = new DataView(slice);
+      if (view.byteLength < 12 || view.getUint16(0, false) !== 0xffd8) {
+        return formatLocalDate(file.lastModified);
+      }
+      let offset = 2;
+      while (offset + 4 < view.byteLength) {
+        const marker = view.getUint16(offset, false);
+        offset += 2;
+        if (marker === 0xffe1) {
+          if (offset + 8 > view.byteLength) break;
+          // Check "Exif\0\0"
+          if (view.getUint32(offset + 2, false) !== 0x45786966) break;
+          const tiffStart = offset + 8;
+          const little = view.getUint16(tiffStart, false) === 0x4949;
+          const ifdOffset = view.getUint32(tiffStart + 4, little);
+          const readAscii = (valOffset, count) => {
+            if (tiffStart + valOffset + count > view.byteLength) return '';
+            let s = '';
+            for (let i = 0; i < count; i++) {
+              const ch = view.getUint8(tiffStart + valOffset + i);
+              if (ch === 0) break;
+              s += String.fromCharCode(ch);
+            }
+            return s;
+          };
+          const scanIfd = (dirStart) => {
+            if (dirStart + 2 > view.byteLength) return {};
+            const entries = view.getUint16(dirStart, little);
+            const found = {};
+            for (let i = 0; i < entries; i++) {
+              const ep = dirStart + 2 + i * 12;
+              if (ep + 12 > view.byteLength) break;
+              const tag = view.getUint16(ep, little);
+              const count = view.getUint32(ep + 4, little);
+              const valOff = view.getUint32(ep + 8, little);
+              if (tag === 0x8769) found.exifPtr = valOff;
+              if (tag === 0x9003 || tag === 0x0132) {
+                const raw = readAscii(valOff, Math.min(count, 24));
+                const m = /^(\d{4}):(\d{2}):(\d{2})/.exec(raw);
+                if (m) found[tag] = `${m[1]}-${m[2]}-${m[3]}`;
+              }
+            }
+            return found;
+          };
+          const ifd0 = scanIfd(tiffStart + ifdOffset);
+          if (ifd0.exifPtr) {
+            const exifIfd = scanIfd(tiffStart + ifd0.exifPtr);
+            if (exifIfd[0x9003]) return exifIfd[0x9003];
+          }
+          if (ifd0[0x0132]) return ifd0[0x0132];
+          break;
+        }
+        if ((marker & 0xff00) !== 0xff00) break;
+        const size = view.getUint16(offset, false);
+        offset += size;
+      }
+    } catch (_) {}
+    return formatLocalDate(file.lastModified);
   }
 
   function compressImageFile(file, maxDim = 1080, quality = 0.86) {
@@ -148,6 +221,7 @@
     document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     document.querySelectorAll('.m-pill').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     document.querySelectorAll('.view-pane').forEach((p) => p.classList.toggle('active', p.id === `view-${view}`));
+    if (view === 'inbox') loadInbox();
     if (view === 'dedup') loadDedup();
     if (view === 'meals') loadMeals();
     if (view === 'settings') loadSettings();
@@ -155,7 +229,109 @@
 
   // ============== Data Loading ==============
   async function loadAllData() {
-    await Promise.all([loadDishes(), loadDedup(), loadMeals()]);
+    await Promise.all([loadDishes(), loadInbox(), loadDedup(), loadMeals()]);
+    const hashView = String(window.location.hash || '').replace(/^#/, '');
+    if (['cookbook', 'inbox', 'dedup', 'meals', 'upload', 'settings'].includes(hashView)) {
+      switchView(hashView);
+    }
+  }
+
+  // ============== Photo Staging Inbox (Zero-AI Raw Staging) ==============
+  async function loadInbox() {
+    const data = await api('/api/inbox?status=all');
+    state.inbox = data;
+    $('badge-inbox').textContent = String(data.pendingCount || 0);
+    $('inbox-pending-count').textContent = `${data.pendingCount || 0} 张`;
+    $('inbox-processed-count').textContent = `${data.processedCount || 0} 张`;
+    renderInboxView();
+  }
+
+  function renderInboxView() {
+    const items = state.inbox.items || [];
+    const pending = items.filter((x) => x.status !== 'processed');
+    const done = items.filter((x) => x.status === 'processed');
+
+    const pendingGrid = $('inbox-pending-grid');
+    if (!pending.length) {
+      pendingGrid.innerHTML =
+        '<div class="empty-box" style="grid-column:1/-1">暂存箱里还没有待入库的新照片，随手选几张餐桌照传上来吧～</div>';
+    } else {
+      pendingGrid.innerHTML = pending
+        .map(
+          (it) => `
+          <article class="inbox-card" data-inbox-id="${it.id}">
+            <button type="button" class="inbox-thumb" data-zoom-url="${escapeHtml(it.url)}" aria-label="查看大图">
+              <img src="${escapeHtml(it.url)}" alt="${escapeHtml(it.originalName || '待入库餐桌照')}" loading="lazy" />
+              <span class="inbox-status-pill">待入库 #${it.id}</span>
+            </button>
+            <div class="inbox-meta-row">
+              <input type="date" class="input inbox-date-input" data-inbox-date="${it.id}" value="${escapeHtml(it.takenDate)}" aria-label="拍摄日期" />
+              <button type="button" class="btn btn-ghost btn-sm" data-inbox-del="${it.id}">删除</button>
+            </div>
+            <input type="text" class="input inbox-note-input" data-inbox-note="${it.id}" value="${escapeHtml(it.note)}" placeholder="可选备注（如：晚餐、只录右边两道…）" />
+          </article>
+        `
+        )
+        .join('');
+    }
+
+    const doneWrap = $('inbox-done-wrap');
+    $('inbox-done-pill').textContent = `${done.length} 张`;
+    doneWrap.classList.toggle('hidden', !done.length);
+    if (done.length) {
+      $('inbox-done-grid').innerHTML = done
+        .map(
+          (it) => `
+          <article class="inbox-card is-done" data-inbox-id="${it.id}">
+            <button type="button" class="inbox-thumb" data-zoom-url="${escapeHtml(it.url)}" aria-label="查看大图">
+              <img src="${escapeHtml(it.url)}" alt="${escapeHtml(it.originalName || '已入库餐桌照')}" loading="lazy" />
+              <span class="inbox-status-pill">✓ 已入库</span>
+            </button>
+            <div class="inbox-meta-row">
+              <span class="field-hint">${escapeHtml(it.takenDate || '')} ${escapeHtml(it.note || '')}</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-inbox-del="${it.id}">清理</button>
+            </div>
+          </article>
+        `
+        )
+        .join('');
+    }
+  }
+
+  async function handleInboxFiles(fileList) {
+    const files = [...(fileList || [])].filter((f) => f && f.type.startsWith('image/'));
+    if (!files.length) return;
+    const prog = $('inbox-upload-progress');
+    prog.classList.remove('hidden');
+
+    let okCount = 0;
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      prog.textContent = `正在静默上传第 ${i + 1} / ${files.length} 张：${f.name}…`;
+      try {
+        const [takenDate, dataUrl] = await Promise.all([
+          extractPhotoDate(f),
+          compressImageFile(f, 1800, 0.90),
+        ]);
+        await api('/api/inbox', {
+          method: 'POST',
+          body: JSON.stringify({
+            imageDataUrl: dataUrl,
+            originalName: f.name,
+            takenDate,
+            note: '',
+          }),
+        });
+        okCount++;
+      } catch (err) {
+        showToast(`${f.name} 上传失败：${err.message}`);
+      }
+    }
+    prog.classList.add('hidden');
+    if (okCount > 0) {
+      showToast(`已暂存 ${okCount} 张照片（未做识别），需要时直接叫我入库即可`);
+      await loadInbox();
+    }
   }
 
   async function loadDishes() {
@@ -800,6 +976,62 @@
     });
 
     // Global modal closing + image zoom inside split modal
+    $('btn-refresh-inbox').addEventListener('click', loadInbox);
+    $('inbox-photo-input').addEventListener('change', (e) => {
+      handleInboxFiles(e.target.files);
+      e.target.value = '';
+    });
+    const inboxDrop = $('inbox-dropzone');
+    inboxDrop.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      inboxDrop.classList.add('dragover');
+    });
+    inboxDrop.addEventListener('dragleave', () => inboxDrop.classList.remove('dragover'));
+    inboxDrop.addEventListener('drop', (e) => {
+      e.preventDefault();
+      inboxDrop.classList.remove('dragover');
+      handleInboxFiles(e.dataTransfer.files);
+    });
+    const handleInboxGridClick = async (e) => {
+      const zoom = e.target.closest('[data-zoom-url]');
+      if (zoom) {
+        openLightbox(zoom.dataset.zoomUrl);
+        return;
+      }
+      const del = e.target.closest('[data-inbox-del]');
+      if (del) {
+        const id = Number(del.dataset.inboxDel);
+        if (!confirm('确定移除这张暂存照片吗？')) return;
+        try {
+          await api(`/api/inbox/${id}`, { method: 'DELETE' });
+          showToast('已删除暂存照片');
+          await loadInbox();
+        } catch (err) {
+          showToast(err.message);
+        }
+      }
+    };
+    $('inbox-pending-grid').addEventListener('click', handleInboxGridClick);
+    $('inbox-done-grid').addEventListener('click', handleInboxGridClick);
+    $('inbox-pending-grid').addEventListener('change', async (e) => {
+      const dateEl = e.target.closest('[data-inbox-date]');
+      if (dateEl) {
+        await api(`/api/inbox/${dateEl.dataset.inboxDate}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ takenDate: dateEl.value }),
+        }).catch((err) => showToast(err.message));
+        showToast('拍摄日期已更新');
+        return;
+      }
+      const noteEl = e.target.closest('[data-inbox-note]');
+      if (noteEl) {
+        await api(`/api/inbox/${noteEl.dataset.inboxNote}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ note: noteEl.value.trim() }),
+        }).catch((err) => showToast(err.message));
+      }
+    });
+
     $('split-meal-photo').addEventListener('click', () => {
       if ($('split-meal-photo').dataset.zoom) openLightbox($('split-meal-photo').dataset.zoom);
     });

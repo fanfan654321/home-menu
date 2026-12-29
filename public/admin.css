@@ -1112,5 +1112,97 @@ html, body {
   .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-grid { grid-template-columns: 1fr; }
   .dish-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .inbox-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .form-grid-2 { grid-template-columns: 1fr; }
+}
+
+/* ================= Photo Staging Inbox ================= */
+.inbox-progress {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(200, 75, 49, 0.09);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.inbox-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.inbox-grid-done {
+  margin-top: 14px;
+}
+
+.inbox-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border-glass);
+  border-radius: 20px;
+  padding: 11px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.inbox-card.is-done {
+  opacity: 0.72;
+}
+
+.inbox-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 14px;
+  overflow: hidden;
+  border: none;
+  padding: 0;
+  background: #EFE9DF;
+  position: relative;
+  cursor: pointer;
+}
+
+.inbox-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.inbox-status-pill {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(200, 75, 49, 0.90);
+  color: #FFFBF6;
+}
+
+.inbox-card.is-done .inbox-status-pill {
+  background: rgba(47, 122, 77, 0.90);
+}
+
+.inbox-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inbox-date-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+
+.inbox-note-input {
+  width: 100%;
+  padding: 6px 9px;
+  font-size: 12.5px;
 }
